@@ -1,0 +1,9 @@
+# One CLI command per line, the same commands as the interactive shell.
+#   java -jar target/bmx-agent.jar -input examples/commands-task.txt
+search hawk
+new Script build
+add FRAME 1
+add BOTTOM_BRACKET 7
+add CRANKS 9
+check
+buildprices

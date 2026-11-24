@@ -23,11 +23,18 @@ import com.salvador.bmxbuilder.service.BuildView;
 import com.salvador.bmxbuilder.service.NotFoundException;
 import com.salvador.bmxbuilder.service.PlanResult;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.ExitCodeGenerator;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -37,20 +44,29 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Scanner;
+import java.util.Set;
 
 /**
  * Command-line interface. Only active with the "cli" profile, so the normal web app is unaffected.
+ * It runs as an interactive shell, or, with -input task.txt, runs one task file and exits
+ * (the standalone agent: java -jar bmx-agent.jar -LLMAPI <key> -input task.txt).
  * Like the REST controllers, it only talks to BuildService (the Facade), so the CLI and GUI
  * always behave the same.
  */
 @Component
 @Profile("cli")
 @Order(2) // after SampleDataLoader
-public class BmxCli implements CommandLineRunner {
+public class BmxCli implements CommandLineRunner, ExitCodeGenerator {
 
     private final BuildService service;
     private Long currentBuildId;   // the build that add/remove/show/check work on
     private RidingStyle lastStyle;  // from 'recommend', used by 'optimize'
+    private int exitCode;           // 0 if a task file ran without errors
+
+    /** Words that start a CLI command, used to tell a command list from a plain-language request. */
+    static final Set<String> COMMANDS = Set.of("help", "search", "builds", "new", "use", "show", "add", "remove",
+            "check", "fits", "plan", "ask", "recommend", "prices", "buildprices", "optimize", "compare",
+            "rename", "copy", "delete", "upgrade");
 
     public BmxCli(BuildService service) {
         this.service = service;
@@ -58,7 +74,121 @@ public class BmxCli implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        repl(new Scanner(System.in), System.out);
+        CliOptions options = CliOptions.parse(args);
+        if (options != null && options.batch()) {
+            exitCode = runTaskFile(options, System.out);
+        } else {
+            repl(new Scanner(System.in), System.out);
+        }
+    }
+
+    @Override
+    public int getExitCode() {
+        return exitCode;
+    }
+
+    /**
+     * Batch mode: runs the task in the file and returns the exit code (0 ok, 1 a step failed,
+     * 2 the file couldn't be read). Output goes to the console and, with -output, to a file too.
+     */
+    int runTaskFile(CliOptions options, PrintStream console) {
+        String text;
+        try {
+            text = Files.readString(Path.of(options.input()), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            console.println("Error: can't read task file " + options.input() + " (" + e.getMessage() + ")");
+            return 2;
+        }
+        if (options.output() == null) {
+            return runTask(text, options.mode(), console);
+        }
+        try (OutputStream file = new FileOutputStream(options.output())) {
+            PrintStream both = new PrintStream(new TeeStream(console, file), true, StandardCharsets.UTF_8);
+            int code = runTask(text, options.mode(), both);
+            both.flush();
+            console.println("(output also saved to " + options.output() + ")");
+            return code;
+        } catch (IOException e) {
+            console.println("Error: can't write output file " + options.output() + " (" + e.getMessage() + ")");
+            return 2;
+        }
+    }
+
+    /** Runs one task. mode is auto, plan, ask or commands (see CliOptions.USAGE). */
+    int runTask(String text, String mode, PrintStream out) {
+        List<String> lines = text.lines().map(String::trim)
+                .filter(l -> !l.isEmpty() && !l.startsWith("#")).toList();
+        if (lines.isEmpty()) {
+            out.println("Error: the task file is empty");
+            return 2;
+        }
+        String request = String.join(" ", lines);
+        String chosen = mode;
+        if (chosen == null || chosen.equals("auto")) {
+            String first = lines.get(0).split("\\s+")[0].toLowerCase();
+            chosen = COMMANDS.contains(first) ? "commands" : "plan";
+        }
+        out.println("BMX Build Agent: running task (" + chosen + " mode)");
+        out.println();
+        int code = 0;
+        switch (chosen) {
+            case "plan", "ask" -> {
+                out.println("Task: " + request);
+                out.println();
+                code = runLine(chosen + " " + request, out) ? 0 : 1;
+            }
+            default -> {
+                for (String line : lines) {
+                    out.println("bmx> " + line);
+                    if (!runLine(line, out)) {
+                        code = 1;
+                    }
+                    out.println();
+                }
+            }
+        }
+        out.println(code == 0 ? "Task finished." : "Task finished with errors (see above).");
+        return code;
+    }
+
+    /** Runs one command line. Returns false if it failed (the error is printed). */
+    private boolean runLine(String line, PrintStream out) {
+        String[] words = line.trim().split("\\s+");
+        try {
+            dispatch(words[0].toLowerCase(), Arrays.copyOfRange(words, 1, words.length), out);
+            return true;
+        } catch (RuntimeException e) {   // bad input, unknown ids, or a failing service call
+            out.println("Error: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /** Writes everything to two streams, used for -output. */
+    private static final class TeeStream extends OutputStream {
+        private final OutputStream a, b;
+
+        TeeStream(OutputStream a, OutputStream b) {
+            this.a = a;
+            this.b = b;
+        }
+
+        @Override
+        public void write(int c) throws IOException {
+            a.write(c);
+            b.write(c);
+        }
+
+        @Override
+        public void write(byte[] buf, int off, int len) throws IOException {
+            a.write(buf, off, len);
+            b.write(buf, off, len);
+        }
+
+        @Override
+        public void flush() throws IOException {
+            a.flush();
+            b.flush();
+        }
     }
 
     /** The read-eval-print loop. Takes its input and output as parameters so it can be tested. */

@@ -1,0 +1,3 @@
+# A question for the BMX assistant (F09). Run with -mode ask:
+#   java -jar target/bmx-agent.jar -mode ask -input examples/ask-task.txt
+What's the difference between a mid and a Spanish bottom bracket?

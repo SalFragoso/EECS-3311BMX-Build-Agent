@@ -121,4 +121,47 @@ class BmxCliTest {
         assertTrue(output.contains("Sources: Bottom bracket types"));
         verify(service).askQuestion("cli", "mid or spanish?", null);
     }
+
+    // ---------- batch mode (standalone agent: -input task.txt) ----------
+
+    private String runTask(String text, String mode, int[] code) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        code[0] = cli.runTask(text, mode, new PrintStream(bytes, true));
+        return bytes.toString();
+    }
+
+    @Test
+    void taskFileOfCommandsRunsEachLine() {
+        when(service.searchParts(any())).thenReturn(List.of());
+        int[] code = new int[1];
+
+        String output = runTask("# comment\nsearch hawk\nhelp\n", "auto", code);
+
+        assertTrue(output.contains("commands mode"));
+        assertTrue(output.contains("bmx> search hawk"));
+        assertTrue(output.contains("bmx> help"));
+        assertEquals(0, code[0]);
+    }
+
+    @Test
+    void plainLanguageTaskGoesToThePlanner() {
+        when(service.planBuild(any(), any())).thenThrow(new IllegalArgumentException("planner reached"));
+        int[] code = new int[1];
+
+        String output = runTask("Street bike under $1500, no brakes", "auto", code);
+
+        assertTrue(output.contains("plan mode"));
+        assertTrue(output.contains("planner reached"));   // proves the request was sent to planBuild
+        assertEquals(1, code[0]);
+    }
+
+    @Test
+    void emptyTaskFileIsAnError() {
+        int[] code = new int[1];
+
+        String output = runTask("# only a comment\n\n", "auto", code);
+
+        assertTrue(output.contains("empty"));
+        assertEquals(2, code[0]);
+    }
 }

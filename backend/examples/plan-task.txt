@@ -1,0 +1,3 @@
+# Plain-language build request for the AI planner (F02).
+# Run from the backend folder:  java -jar target/bmx-agent.jar -input examples/plan-task.txt
+Street bike under $1500, no brakes. I'm learning to grind.

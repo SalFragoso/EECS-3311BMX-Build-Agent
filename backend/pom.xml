@@ -66,6 +66,8 @@
 	</dependencies>
 
 	<build>
+		<!-- target/bmx-agent.jar: the standalone agent (java -jar bmx-agent.jar -help) -->
+		<finalName>bmx-agent</finalName>
 		<plugins>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>

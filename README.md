@@ -105,6 +105,65 @@ bmx> quit
 
 In IntelliJ you can also make a Maven run configuration with the command `spring-boot:run -Dspring-boot.run.profiles=cli` and the working directory set to `backend`.
 
+### Standalone CLI agent (jar)
+
+The agent can also run directly from a terminal as a single jar, without Maven. Build it once:
+
+```bash
+./mvnw package -DskipTests        # Windows: .\mvnw.cmd package -DskipTests
+```
+
+This creates `backend/target/bmx-agent.jar`. Run it from the `backend` folder, so it finds your `.env` (database login and Groq key). PostgreSQL must be running, as for the GUI.
+
+```bash
+java -jar target/bmx-agent.jar -LLMAPI <your groq key> -input examples/plan-task.txt
+```
+
+The agent reads the task in the file, runs it, prints the result and exits.
+
+| Option | What it does |
+|---|---|
+| `-input <file>` | Task file to run. The agent runs it and exits (exit code 0 if every step worked, 1 if a step failed, 2 if the file can't be read). |
+| `-LLMAPI <key>` | Groq API key for this run. Optional: if left out, `GROQ_API_KEY` from `.env` or the environment is used. A key typed on the command line can end up in your shell history, so `.env` is the safer place for it. |
+| `-model <id>` | Groq model for this run (default `openai/gpt-oss-120b`). |
+| `-mode <mode>` | How to read the task file: `auto` (default), `plan`, `ask` or `commands`. `auto` treats the file as a list of commands if its first line is a CLI command, otherwise as a plain-language build request. |
+| `-output <file>` | Also save the agent's output to this file. |
+| `-cli` | Start the interactive shell (the same as the Maven CLI above). |
+| `-help` | Print the options. |
+| (none) | `java -jar target/bmx-agent.jar` with no options starts the web GUI on http://localhost:8080. |
+
+Options work with one or two dashes (`-input` or `--input`), and with a space or `=` before the value.
+
+**Task files.** Lines starting with `#` are comments. Three examples are in [`backend/examples/`](backend/examples/):
+
+- [`plan-task.txt`](backend/examples/plan-task.txt): a plain-language request, so the AI planner (F02) builds a bike
+  ```
+  Street bike under $1500, no brakes. I'm learning to grind.
+  ```
+- [`ask-task.txt`](backend/examples/ask-task.txt): a question for the BMX assistant (F09), run with `-mode ask`
+- [`commands-task.txt`](backend/examples/commands-task.txt): one CLI command per line, the same commands as the interactive shell, so any feature can be scripted
+
+```bash
+java -jar target/bmx-agent.jar -input examples/plan-task.txt
+java -jar target/bmx-agent.jar -mode ask -input examples/ask-task.txt
+java -jar target/bmx-agent.jar -input examples/commands-task.txt -output result.txt
+```
+
+Example output for `plan-task.txt` (shortened):
+
+```
+BMX Build Agent: running task (plan mode)
+
+Task: Street bike under $1500, no brakes. I'm learning to grind.
+
+Planning... (the agent is searching and checking parts)
+  > search_catalog {style=STREET, max_price=1500} -> ok
+  > add_part_to_build {build_id=4, parts=[...]} -> ok
+  ...
+Build 4 is now selected, so you can tweak it with add/remove.
+Task finished.
+```
+
 ### Tests
 
 ```bash
