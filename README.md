@@ -6,7 +6,7 @@ EECS3311 Software Design course project, Fall 2026.
 
 - **Stage 1 design report:** [docs/Stage1-Report.md](docs/Stage1-Report.md)
 - **Stage 2 implementation report:** [`docs/stage2-report.pdf`](docs/stage2-report.pdf) (also as [Markdown](docs/stage2-report.md))
-- **Demo videos:** [GUI walkthrough](https://youtu.be/-6DjryrGpz4) and [CLI walkthrough](https://youtu.be/P5qlGrulmjk). Timestamps for each feature are in section 7 of the report.
+- **Demo videos:** [GUI walkthrough](https://youtu.be/-6DjryrGpz4) and [CLI walkthrough](https://youtu.be/P5qlGrulmjk) (every feature, timestamps in section 7 of the report), and [one task in the GUI, then with the standalone CLI](https://youtu.be/VYXfDxXvPKg).
 - **UML diagrams (UMLet sources and images):** [docs/diagrams/](docs/diagrams/)
 
 ## Features
@@ -149,7 +149,7 @@ java -jar target/bmx-agent.jar -mode ask -input examples/ask-task.txt
 java -jar target/bmx-agent.jar -input examples/commands-task.txt -output result.txt
 ```
 
-Example output for `plan-task.txt` (shortened):
+Example output for `plan-task.txt` from a real run (the AI's explanation is cut for length):
 
 ```
 BMX Build Agent: running task (plan mode)
@@ -157,12 +157,35 @@ BMX Build Agent: running task (plan mode)
 Task: Street bike under $1500, no brakes. I'm learning to grind.
 
 Planning... (the agent is searching and checking parts)
-  > search_catalog {style=STREET, max_price=1500} -> ok
-  > add_part_to_build {build_id=4, parts=[...]} -> ok
+  > search_catalog {max_price=1500, style=STREET} -> ok
+  > add_part_to_build {build_id=16, parts=[{part_id=2, slot=FRAME}, {part_id=20, slot=FORK}, ...]} -> ok
+  > add_part_to_build {build_id=16, parts=[{part_id=1, slot=FRAME}]} -> ok
+
+Total price: $1,119.86 CAD
+(one line per part on why the agent picked it, then trade-offs)
+
+Build 16: AI build
+  FRAME           [1] Cult Hawk                         $449.99 CAD
+  FORK            [20] Salt Pro Fork                      $99.99 CAD
   ...
-Build 4 is now selected, so you can tweak it with add/remove.
+  SEAT            [31] Salt Pivotal Seat                  $24.99 CAD
+  Total: $1119.86 CAD, 9910g
+  Complete!
+  Compatibility: PASS
+    PASS     Bottom bracket shell   frame and bottom bracket match (MID)
+    PASS     Crank spindle          bottom bracket and cranks match (19mm)
+    PASS     Sprocket bore          cranks and sprocket match (19mm)
+    PASS     Head tube              frame and fork match (1-1/8)
+    PASS     Front axle             fork and front hub match (10mm)
+    PASS     Rear axle              frame and rear hub match (14mm)
+    PASS     Tire clearance         2.35" tires clear the frame and fork
+  (10622 tokens used)
+Build 16 is now selected, so you can tweak it with add/remove.
 Task finished.
 ```
+
+On Windows, run `chcp 65001` first so PowerShell shows the AI's punctuation correctly. If `java -jar` says "UnsupportedClassVersionError", your `java` is older than 21; `$env:Path = "$env:JAVA_HOME\bin;$env:Path"` points the terminal at the Java 21 that Maven uses.
+
 
 ### Tests
 

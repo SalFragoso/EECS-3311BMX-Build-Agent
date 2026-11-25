@@ -33,7 +33,7 @@ BMX Build Agent is a web app that helps riders plan, check, price and preview a 
 The system is a Spring Boot 4 backend (Java 21, PostgreSQL) with two front ends that both go through the same `BuildService` facade:
 
 - **GUI:** a React 18 single page app with seven tabs (Build, Catalog, AI Planner, Upgrade, Ask, My Profile, My Builds). It is built by Vite into the Spring Boot static folder and served at `http://localhost:8080`.
-- **CLI:** an interactive shell (`BmxCli`, about 20 commands) started with the `cli` Spring profile. It reaches every feature except the drawn preview (F08), which is visual by nature.
+- **CLI:** an interactive shell (`BmxCli`, about 20 commands) started with the `cli` Spring profile. It reaches every feature except the drawn preview (F08), which is visual by nature. The same agent also runs as a standalone jar that takes a task file: `java -jar bmx-agent.jar -LLMAPI <key> -input task.txt` (see the README).
 
 ### 1.2 AI and LLM Integration
 
@@ -63,9 +63,9 @@ All eleven Stage 1 features are implemented and reachable from the GUI, and all 
 |---|---|---|---|---|---|
 | F01 | Rider profile and style recommendation | Modified | Hybrid | My Profile | `recommend` |
 | F02 | AI build planner | Modified | AI | AI Planner | `plan` |
-| F03 | Parts catalog search and filter | Implemented | Deterministic | Catalog | `search` |
+| F03 | Parts catalog search and filter | Modified | Deterministic | Catalog | `search` |
 | F04 | Interactive build configurator | Implemented | Deterministic | Build | `new`, `use`, `show`, `add`, `remove`, `fits` |
-| F05 | Compatibility checker | Implemented | Deterministic | Build (panel) | `check` |
+| F05 | Compatibility checker | Modified | Deterministic | Build (panel) | `check` |
 | F06 | Price comparison | Modified | Deterministic | Catalog, Build | `prices`, `buildprices` |
 | F07 | Budget optimizer | Implemented | Hybrid | Build (panel) | `optimize` |
 | F08 | Live 2D build preview | Modified | Deterministic | Build (preview) | N/A (visual), `show` prints the parts |
@@ -78,11 +78,12 @@ All eleven Stage 1 features are implemented and reachable from the GUI, and all 
 ### 1.4 Limitations and Incomplete Functionality
 
 - **Prices are sample data.** F06 compares three sample stores (two in CAD, one in USD converted at a fixed rate). There is no free public BMX retailer price API, so the live store adapter from Stage 1 was not built. The comparison, caching and conversion logic is real and would work unchanged with a live source.
+- **Fewer compatibility checks than planned.** Four of the eight Stage 1 checks (hub driver gearing, brake mounts, bar clamp, wheel size) are not built, because the sample catalog has no data for them (F05, C7).
 - **Small catalog.** The database is seeded with 34 sample parts. That is enough to plan full builds in every style, but the agent's choices are limited by it.
 - **No user accounts.** Saved builds are shared by everyone using the same database, and the rider profile is kept in the browser. Login was never a required feature, so I left it out.
 - **The preview is a drawing.** F08 draws layered shapes coloured by part, not photos.
 - **LLM quality and limits.** Answers from the LLM vary between runs, and Groq's free tier allows only about 8,000 tokens a minute and 200,000 a day. The app waits and retries instead of failing, so on a free key the planner and upgrade advisor can take a minute or two. Every AI feature has a fallback or a clear error (HTTP 503 with a message), but the AI parts will be weaker when Groq is slow or unavailable.
-- **Testing depth.** Stage 2 has 151 JUnit tests (Section 6.2). Full deterministic testing and agent validation are Stage 3 work.
+- **Testing depth.** Stage 2 has 160 JUnit tests (Section 6.2). Full deterministic testing and agent validation are Stage 3 work.
 
 ---
 
@@ -96,13 +97,20 @@ Every Stage 1 feature (F01 to F11) is accounted for below. There are no new feat
 |---|---|
 | **Feature ID and name** | F01 - Rider profile and style recommendation |
 | **Stage 1 reference** | F01, UC01, SD01 |
+| **Original requirement (Stage 1)** | The rider fills in a profile and short quiz (height, experience, where they ride, tricks they want to learn, budget, brakes or not). The agent recommends a riding style with reasons and a frame size range. The saved profile is used by the agent in other features. |
 | **Status or change** | Modified. The profile is kept in the browser instead of a `ProfileRepository`, and knowledge articles are retrieved directly instead of through the agent's tool (Section 4, C1 and C2). |
 | **Implemented classes/files and responsibilities** | - `pages/ProfilePage.jsx`: the profile form (height, experience, where they ride, goals, budget, brakes or not). Saves the form and result in local storage.<br>- `web/AgentController`: `POST /api/agent/recommend-style`, validates input.<br>- `service/BuildService`: facade entry point.<br>- `recommend/RiderProfile`: the rider's answers, with `validate()`.<br>- `recommend/StyleRecommender`: works out the frame top tube range from height, collects facts and retrieved articles, asks the LLM to rank the five styles, parses the JSON and falls back to a rule-based score.<br>- `recommend/StyleRecommendation`: ranked styles with reasons, frame range, and whether it is AI or basic.<br>- `agent/AgentOrchestrator`, `agent/Prompts.styleRecommender()`, `agent/llm/GroqClient`, `agent/knowledge/KnowledgeRetriever`.<br>- `cli/BmxCli`: `recommend` asks the same questions in the terminal. |
 | **Key methods** | `AgentController.recommendStyle()`, `BuildService.recommendStyle()`, `RiderProfile.validate()`, `StyleRecommender.recommend()`, `topTubeRange()`, `quizFacts()`, `parseRanking()`, `ruleBased()`, `KnowledgeRetriever.retrieve()`, `AgentOrchestrator.run()`, `GroqClient.complete()` |
 | **Design patterns** | Facade (`BuildService`), Adapter (`GroqClient`) |
 | **Video link/timestamp** | GUI [0:20](https://youtu.be/-6DjryrGpz4?t=20)<br>CLI [0:25](https://youtu.be/P5qlGrulmjk?t=25) |
 
-**How it works.** The form posts the profile to `AgentController`, which validates it and calls `BuildService.recommendStyle()`. `StyleRecommender` first does the deterministic part: the top tube range from the rider's height. It then builds a fact sheet from the answers and pulls the most relevant knowledge articles with `KnowledgeRetriever`, and runs a no-tools `AgentTask` with the style prompt. The LLM returns a JSON ranking with a reason per style. If that JSON cannot be read it retries once, and if it still fails (or Groq is down) `ruleBased()` scores the styles from the answers and the result is labelled "basic". The page shows the ranking, the frame size and the reasons, and can open the planner with that style.
+**Screenshot.**
+
+<img src="screenshots/F01.png" alt="F01 screenshot" width="65%">
+
+**How it was implemented.** The form posts the profile to `AgentController`, which validates it and calls `BuildService.recommendStyle()`. `StyleRecommender` first does the deterministic part: the top tube range from the rider's height. It then builds a fact sheet from the answers and pulls the most relevant knowledge articles with `KnowledgeRetriever`, and runs a no-tools `AgentTask` with the style prompt. The LLM returns a JSON ranking with a reason per style. If that JSON cannot be read it retries once, and if it still fails (or Groq is down) `ruleBased()` scores the styles from the answers and the result is labelled "basic". The page shows the ranking, the frame size and the reasons, and a "Save with" button on each style stores the chosen style with the profile.
+
+**What changed from the requirement, and why.** Matches the requirement except one point: the profile is saved in the browser, not on the server, so the other features don't read it automatically. The rider chooses a style in those features instead. Why: there are no user accounts, so a server-side profile would be shared by everyone using the app (C2). Internally, knowledge articles are retrieved directly rather than through an agent tool (C1), which the user doesn't see.
 
 **Type:** Hybrid. Frame sizing and the fallback are deterministic, and the style ranking and reasons come from the LLM.
 
@@ -112,13 +120,20 @@ Every Stage 1 feature (F01 to F11) is accounted for below. There are no new feat
 |---|---|
 | **Feature ID and name** | F02 - AI build planner |
 | **Stage 1 reference** | F02, UC02, SD02 |
+| **Original requirement (Stage 1)** | The user describes the bike they want in plain language. The agent plans a full build that fits by repeatedly searching the catalog, checking compatibility, getting prices and fixing its picks. |
 | **Status or change** | Modified. The agent's price tool was replaced by an `add_part_to_build` tool, and the planner has its own GUI tab (Section 4, C3). |
 | **Implemented classes/files and responsibilities** | - `pages/PlannerPage.jsx`: request box (style, budget, needs in plain words) and the result with the agent's reasons.<br>- `web/AgentController`: `POST /api/agent/plan`.<br>- `service/BuildService.planBuild()`: creates and saves an empty build, starts the agent task with the planner tools, reloads the build, checks it and returns a `PlanResult`.<br>- `agent/AgentOrchestrator`: the tool-use loop, step limit and memory.<br>- `agent/tools/ToolRegistry`, `SearchCatalogTool` (an all-slots overview when no category is given), `AddPartToBuildTool` (one part or a whole list), `CheckCompatibilityTool`: what the agent is allowed to do.<br>- `agent/ConversationMemory`: keeps the plan conversation.<br>- `agent/llm/LLMClient` and `GroqClient`: the LLM call.<br>- `domain/compatibility/CompatibilityChecker`: checks each part the agent adds.<br>- `cli/BmxCli`: `plan <request>`. |
 | **Key methods** | `BuildService.planBuild()`, `AgentOrchestrator.run()`, `handleToolCalls()`, `ToolRegistry.execute()`, `SearchCatalogTool.execute()`, `AddPartToBuildTool.execute()`, `CheckCompatibilityTool.execute()`, `GroqClient.complete()`, `ConversationMemory.append()`, `CompatibilityChecker.check()` |
 | **Design patterns** | Command (tools), Adapter (`GroqClient`), Facade, Observer (each `setPart()` notifies the monitor) |
 | **Video link/timestamp** | GUI [1:43](https://youtu.be/-6DjryrGpz4?t=103)<br>CLI [1:05](https://youtu.be/P5qlGrulmjk?t=65) |
 
-**How it works.** The rider types something like "street bike under $1500, no brakes". `BuildService.planBuild()` saves a new empty build and runs an `AgentTask` with the planner prompt, the build id as context, and only three tools. In the loop the LLM first calls `search_catalog` with no category, which lists up to four options for every slot, then adds all its picks in one `add_part_to_build` call (which loads the build, calls `setPart()` for each part and saves it once). The tool's reply includes the compatibility report, and if a rule fails the LLM replaces just that part. If a tool returns an error, for example an unknown part id or a clash, the error goes back to the LLM so it can fix its choice. When it stops calling tools, its last message is the summary. The service reloads the build, runs the checker once more and returns the build, the summary, the tool steps and the token count. If Groq fails part way, the parts already added are kept and the page says the plan is incomplete.
+**Screenshot.**
+
+<img src="screenshots/F02.png" alt="F02 screenshot" width="65%">
+
+**How it was implemented.** The rider types something like "street bike under $1500, no brakes". `BuildService.planBuild()` saves a new empty build and runs an `AgentTask` with the planner prompt, the build id as context, and only three tools. In the loop the LLM first calls `search_catalog` with no category, which lists up to four options for every slot, then adds all its picks in one `add_part_to_build` call (which loads the build, calls `setPart()` for each part and saves it once). The tool's reply includes the compatibility report, and if a rule fails the LLM replaces just that part. If a tool returns an error, for example an unknown part id or a clash, the error goes back to the LLM so it can fix its choice. When it stops calling tools, its last message is the summary. The service reloads the build, runs the checker once more and returns the build, the summary, the tool steps and the token count. If Groq fails part way, the parts already added are kept and the page says the plan is incomplete.
+
+**What changed from the requirement, and why.** Same behaviour for the user. Three changes inside: the agent has no separate price tool because prices come with the search results (C3); it searches all slots at once and adds all its parts in one call, so a plan fits within Groq's free-tier token limit (C15); and the model is GPT-OSS 120B because Groq retired Llama 3.3 in August 2026 (C14).
 
 **Type:** AI. The LLM decides which parts to pick, but every change goes through deterministic tools and the compatibility rules.
 
@@ -128,13 +143,20 @@ Every Stage 1 feature (F01 to F11) is accounted for below. There are no new feat
 |---|---|
 | **Feature ID and name** | F03 - Parts catalog search and filter |
 | **Stage 1 reference** | F03, UC03, SD04 |
-| **Status or change** | Implemented as designed. |
+| **Original requirement (Stage 1)** | Browse and search parts by category, brand, specs (top tube length, bottom bracket type, axle size, weight and so on), price and riding style. |
+| **Status or change** | Modified. Spec-value filters were replaced by the configurator's compatibility filter (Section 4, C17). |
 | **Implemented classes/files and responsibilities** | - `pages/CatalogPage.jsx`: keyword box and filters (category, min and max price, style), results grid, price comparison and an "add to build" button.<br>- `web/CatalogController`: `GET /api/parts` with query parameters, `GET /api/parts/{id}`.<br>- `service/BuildService.searchParts()`: facade entry.<br>- `domain/PartQuery`: a record of the filters with `matches(part)`.<br>- `data/PartRepository`: JPA repository with `findByCategory()` and a default `search(query)` that applies `PartQuery.matches`.<br>- `data/SampleDataLoader`: seeds the 34 sample parts at start up.<br>- `cli/BmxCli`: `search [text] [--cat X] [--style Y] [--max N]`. |
 | **Key methods** | `CatalogController.search()`, `BuildService.searchParts()`, `PartRepository.search()`, `findByCategory()`, `PartQuery.matches()` |
 | **Design patterns** | Facade |
 | **Video link/timestamp** | GUI [2:35](https://youtu.be/-6DjryrGpz4?t=155)<br>CLI [2:07](https://youtu.be/P5qlGrulmjk?t=127) |
 
-**How it works.** The page sends the filters as query parameters. Spring binds them into a `PartQuery` (bad values such as an unknown category return a 400 with a readable message). `BuildService` passes the query to `PartRepository.search()`, which narrows by category in SQL when one is given and then keeps the parts for which `PartQuery.matches()` is true (every word of the keyword found in the brand and model, style tag, price range). A minimum above the maximum is rejected. The results are sorted by price and shown as cards.
+**Screenshot.**
+
+<img src="screenshots/F03.png" alt="F03 screenshot" width="65%">
+
+**How it was implemented.** The page sends the filters as query parameters. Spring binds them into a `PartQuery` (bad values such as an unknown category return a 400 with a readable message). `BuildService` passes the query to `PartRepository.search()`, which narrows by category in SQL when one is given and then keeps the parts for which `PartQuery.matches()` is true (every word of the keyword found in the brand and model, style tag, price range). A minimum above the maximum is rejected. The results are sorted by price and shown as cards.
+
+**What changed from the requirement, and why.** Search by category, brand (through the keyword box), price and riding style works as specified. Filtering by individual spec values (top tube length, bottom bracket type, axle size, weight) was not built as separate filters. Instead every result lists its specs, and the configurator's Fits / Won't fit filter (F04) narrows parts to the ones whose specs suit the current build. Why: with a 34-part sample catalog, spec filters would mostly return one or two parts, and the compatibility filter answers the rider's real question, whether the part fits their bike (C17). Keywords also match across brand and model now (C16).
 
 **Type:** Deterministic.
 
@@ -144,13 +166,20 @@ Every Stage 1 feature (F01 to F11) is accounted for below. There are no new feat
 |---|---|
 | **Feature ID and name** | F04 - Interactive build configurator |
 | **Stage 1 reference** | F04, UC04, SD03 |
+| **Original requirement (Stage 1)** | The user builds a bike one slot at a time. Parts are grouped into assemblies (frame and fork, cockpit, drivetrain, wheels, contact points, brakes). Price and weight update live and parts that don't fit are flagged right away. |
 | **Status or change** | Implemented. Added a "compatible parts" filter for the part picker (Section 4, C9). |
 | **Implemented classes/files and responsibilities** | - `pages/BuildPage.jsx`: slot list, part picker with "Fits / Won't fit" labels, totals, missing slots.<br>- `web/BuildController`: create, get, `PUT /parts/{slot}`, `DELETE /parts/{slot}`, `GET /compatible-parts`.<br>- `service/BuildService`: `createBuild()`, `viewBuild()`, `selectPart()`, `removePart()`, `compatibleParts()`.<br>- `domain/BikeBuild`: the build. Holds a part per slot, raises change events, builds the part tree.<br>- `domain/Assembly`, `domain/Part`, `domain/BikeComponent`: the Composite tree used for totals.<br>- `data/BuildRepository`: saves builds.<br>- `service/BuildView`: what the UI receives (parts, totals, missing slots, compatibility).<br>- `cli/BmxCli`: `new`, `use`, `show`, `add <slot> <id>`, `remove <slot>`, `fits <slot>`. |
 | **Key methods** | `BuildService.selectPart()`, `compatibleParts()`, `BikeBuild.setPart()`, `removePart()`, `getRoot()`, `totalPrice()`, `totalWeight()`, `missingSlots()`, `Assembly.getPrice()`, `CompatibilityChecker.isCompatible()` |
 | **Design patterns** | Composite, Observer, Facade |
 | **Video link/timestamp** | GUI [3:23](https://youtu.be/-6DjryrGpz4?t=203)<br>CLI [2:58](https://youtu.be/P5qlGrulmjk?t=178) |
 
-**How it works.** When the rider opens a slot, the page asks for compatible parts: `compatibleParts()` tries each part of that category with `BikeBuild.withPart()` and `CompatibilityChecker.isCompatible()`, so the picker can mark parts that would not fit. Choosing one calls `selectPart()`, which loads the build, registers a `CompatibilityMonitor`, and calls `setPart()`. The build replaces the slot and notifies its listeners, so the monitor re-checks. `BuildView` then reads totals from the root `Assembly` (frame set, drivetrain, wheels, cockpit), which adds up its children recursively. The page redraws the slot list, totals, compatibility panel and preview from the returned view.
+**Screenshot.**
+
+<img src="screenshots/F04.png" alt="F04 screenshot" width="65%">
+
+**How it was implemented.** When the rider opens a slot, the page asks for compatible parts: `compatibleParts()` tries each part of that category with `BikeBuild.withPart()` and `CompatibilityChecker.isCompatible()`, so the picker can mark parts that would not fit. Choosing one calls `selectPart()`, which loads the build, registers a `CompatibilityMonitor`, and calls `setPart()`. The build replaces the slot and notifies its listeners, so the monitor re-checks. `BuildView` then reads totals from the root `Assembly` (frame set, drivetrain, wheels, cockpit), which adds up its children recursively. The page redraws the slot list, totals, compatibility panel and preview from the returned view.
+
+**What changed from the requirement, and why.** Matches the requirement: one slot at a time, the same assemblies (frame and fork, cockpit, drivetrain, wheels, contact points, brakes), live price and weight, and parts that don't fit flagged in the picker before they are chosen (C9).
 
 **Type:** Deterministic.
 
@@ -160,13 +189,20 @@ Every Stage 1 feature (F01 to F11) is accounted for below. There are no new feat
 |---|---|
 | **Feature ID and name** | F05 - Compatibility checker |
 | **Stage 1 reference** | F05, UC05, SD03 |
-| **Status or change** | Implemented with more rules than Stage 1. `AxleDropoutRule` became separate front and rear axle rules, and three drivetrain rules were added (Section 4, C7). |
+| **Original requirement (Stage 1)** | A set of rules that checks a build: bottom bracket vs cranks, fork vs head tube, axles vs dropouts, sprocket vs hub driver (gearing), tire width vs frame and fork clearance, brake mounts vs brakes, bar clamp vs stem, and matching wheel sizes. Each rule gives pass, warning or fail with a reason. The agent can use it as a tool. |
+| **Status or change** | Modified. Seven rules instead of the eight checks planned: four Stage 1 checks were not built and two new ones were added (Section 4, C7). |
 | **Implemented classes/files and responsibilities** | - `domain/compatibility/CompatibilityChecker`: runs every rule that applies and builds the report.<br>- `CompatibilityRule`: interface with `name()`, `appliesTo(build)`, `evaluate(build)`.<br>- `MatchingSpecRule`: shared base for rules that compare one spec of two slots.<br>- Seven rules: `BottomBracketRule`, `CrankSpindleRule`, `SprocketBoreRule`, `HeadTubeRule`, `FrontAxleRule`, `RearAxleRule`, `TireClearanceRule`.<br>- `CompatibilityReport`, `RuleResult`, `Status`: overall result (PASS, WARNING, FAIL) and one line per rule.<br>- `CompatibilityMonitor`: Observer that re-checks when the build changes.<br>- `agent/tools/CheckCompatibilityTool`: lets the agent run the checker.<br>- `BuildController`: `GET /api/builds/{id}/compatibility`. CLI: `check`. |
 | **Key methods** | `CompatibilityChecker.check()`, `isCompatible()`, `CompatibilityRule.appliesTo()`, `evaluate()`, `TireClearanceRule.tireWidth()`, `CompatibilityMonitor.onBuildChanged()`, `latestReport()`, `CheckCompatibilityTool.execute()` |
 | **Design patterns** | Observer (`CompatibilityMonitor`), Command (exposed to the agent as a tool) |
 | **Video link/timestamp** | GUI [4:35](https://youtu.be/-6DjryrGpz4?t=275)<br>CLI [3:43](https://youtu.be/P5qlGrulmjk?t=223) |
 
-**How it works.** Each part stores its standards as specs (for example a frame's `bbType` and `rearAxle`). The checker runs every rule whose two slots are filled. A matching rule passes when both specs agree, fails when they differ and gives a warning when a spec is missing. `TireClearanceRule` compares the tire width with the frame and fork clearance. The worst result becomes the overall status. The same checker serves the Build page panel, the picker filter, the planner's tool, the budget optimizer and the upgrade advisor, so every feature agrees on what "fits" means.
+**Screenshot.**
+
+<img src="screenshots/F05.png" alt="F05 screenshot" width="65%">
+
+**How it was implemented.** Each part stores its standards as specs (for example a frame's `bbType` and `rearAxle`). The checker runs every rule whose two slots are filled. A matching rule passes when both specs agree, fails when they differ and gives a warning when a spec is missing. `TireClearanceRule` compares the tire width with the frame and fork clearance. The worst result becomes the overall status. The same checker serves the Build page panel, the picker filter, the planner's tool, the budget optimizer and the upgrade advisor, so every feature agrees on what "fits" means.
+
+**What changed from the requirement, and why.** Seven rules are implemented: bottom bracket shell, crank spindle, sprocket bore, head tube, front axle, rear axle and tire clearance. Each gives pass, warning or fail with a reason, and the agent uses the checker as a tool, as specified. Four Stage 1 checks were not built: sprocket vs hub driver gearing, brake mounts vs brakes, bar clamp vs stem, and matching wheel sizes. Why: the sample catalog has one wheel size, and it doesn't record bar clamp sizes for bars or brake mounts for frames, so those rules would have nothing to compare; gearing is a ratio preference rather than a fit problem. Crank spindle and sprocket bore were added instead, because a 19 mm vs 22 mm spindle mismatch is one of the most common real BMX mistakes (C7). Adding a missing rule is one new CompatibilityRule class.
 
 **Type:** Deterministic.
 
@@ -176,13 +212,20 @@ Every Stage 1 feature (F01 to F11) is accounted for below. There are no new feat
 |---|---|
 | **Feature ID and name** | F06 - Price comparison |
 | **Stage 1 reference** | F06, UC06, SD04 |
+| **Original requirement (Stage 1)** | Gets current prices for a part from several sources (store APIs where they exist, a local price dataset otherwise), converts them to CAD with shipping and sorts them. It can also total a whole build using the cheapest source for each part. |
 | **Status or change** | Modified. Prices come from three sample store sources instead of a live retailer API adapter (Section 4, C4). |
 | **Implemented classes/files and responsibilities** | - `pages/CatalogPage.jsx` (per part) and `pages/BuildPage.jsx` (whole build): price tables with the cheapest marked.<br>- `web/CatalogController`: `GET /api/parts/{id}/prices`. `BuildController`: `GET /api/builds/{id}/prices`.<br>- `pricing/PriceService`: `compare(part)` and `cheapestBuild(build)` over all sources.<br>- `pricing/PriceSource`: interface with `name()`, `quotes(part)`, `refresh()`.<br>- `pricing/SampleStorePriceSource`: one store with its currency, price factor and shipping.<br>- `pricing/CachingPriceSource`: Decorator that caches another source for 10 minutes.<br>- `pricing/CurrencyConverter`: converts USD quotes to CAD.<br>- `pricing/PricingConfig`: Spring config that wires the three sources, each wrapped in the cache.<br>- `pricing/PriceQuote`, `PriceComparison`, `BuildPriceSummary`: result types. CLI: `prices <id>`, `buildprices`. |
 | **Key methods** | `BuildService.comparePrices()`, `buildPrices()`, `PriceService.compare()`, `cheapestBuild()`, `PriceSource.quotes()`, `CachingPriceSource.quotes()`, `refresh()`, `CurrencyConverter.convert()` |
 | **Design patterns** | Decorator (`CachingPriceSource`), Facade |
 | **Video link/timestamp** | GUI [5:04](https://youtu.be/-6DjryrGpz4?t=304)<br>CLI [4:21](https://youtu.be/P5qlGrulmjk?t=261) |
 
-**How it works.** `PriceService` asks every configured `PriceSource` for quotes. Each one is a `CachingPriceSource` wrapped around a `SampleStorePriceSource`, so a repeat lookup within ten minutes is served from the cache. USD quotes are converted to CAD and shipping is added, then the quotes are sorted and the cheapest is marked. Out-of-stock offers go last, and a store that fails is listed instead of breaking the page. For a whole build, `cheapestBuild()` takes the cheapest in-stock offer for each part (falling back to the list price when no store has it) and shows the total and the saving against list price.
+**Screenshot.**
+
+<img src="screenshots/F06.png" alt="F06 screenshot" width="65%">
+
+**How it was implemented.** `PriceService` asks every configured `PriceSource` for quotes. Each one is a `CachingPriceSource` wrapped around a `SampleStorePriceSource`, so a repeat lookup within ten minutes is served from the cache. USD quotes are converted to CAD and shipping is added, then the quotes are sorted and the cheapest is marked. Out-of-stock offers go last, and a store that fails is listed instead of breaking the page. For a whole build, `cheapestBuild()` takes the cheapest in-stock offer for each part (falling back to the list price when no store has it) and shows the total and the saving against list price.
+
+**What changed from the requirement, and why.** Prices come from three sample stores instead of live store APIs, because there is no free public BMX store price API and scraping store sites breaks their terms (C4). Converting to CAD, adding shipping, sorting and totalling a build from the cheapest source for each part work as specified.
 
 **Type:** Deterministic.
 
@@ -192,13 +235,20 @@ Every Stage 1 feature (F01 to F11) is accounted for below. There are no new feat
 |---|---|
 | **Feature ID and name** | F07 - Budget optimizer |
 | **Stage 1 reference** | F07, UC07, SD05 |
+| **Original requirement (Stage 1)** | Given a build and a target budget, finds cheaper parts that still fit while protecting the parts that matter most for the rider's style. The agent explains the trade-offs. |
 | **Status or change** | Implemented. All five ranking strategies exist (Stage 1 had three, with dirt and flatland planned). |
 | **Implemented classes/files and responsibilities** | - `pages/BuildPage.jsx`: target budget, style, locked slots, the suggested swaps and an Apply button.<br>- `web/BuildController`: `POST /api/builds/{id}/optimize`, `POST /apply-swaps`.<br>- `service/BuildService`: `optimizeBudget()` and `applySwaps()`.<br>- `recommend/BudgetOptimizer`: finds cheaper, compatible swaps that lose the least quality per dollar saved.<br>- `recommend/PartRecommender`: holds the current `PartRankingStrategy` and scores parts.<br>- `recommend/PartRankingStrategy` and `StreetRankingStrategy`, `ParkRankingStrategy`, `RaceRankingStrategy`, `DirtRankingStrategy`, `FlatlandRankingStrategy`.<br>- `agent/Prompts.budgetExplainer()` with `AgentOrchestrator`: the LLM explains the plan.<br>- `service/OptimizationResult`. CLI: `optimize <budget> [--lock slots] [--style S] [--apply]`. |
 | **Key methods** | `BudgetOptimizer.optimize()`, `lossPerDollar()`, `PartRecommender.forStyle()`, `setStrategy()`, `score()`, `rank()`, `PartRankingStrategy.score()`, `CompatibilityChecker.isCompatible()`, `BuildService.applySwaps()` |
 | **Design patterns** | Strategy, Facade, Adapter (for the explanation) |
 | **Video link/timestamp** | GUI [5:41](https://youtu.be/-6DjryrGpz4?t=341)<br>CLI [4:49](https://youtu.be/P5qlGrulmjk?t=289) |
 
-**How it works.** `BudgetOptimizer` picks the ranking strategy for the rider's style and, for every unlocked slot, looks for cheaper catalog parts that keep the build compatible. It repeatedly takes the swap with the smallest score loss per dollar saved until the build is under the target or no swaps are left, and reports if the target cannot be reached. `BuildService` then sends the plan to the LLM, which writes a short explanation of the trade-offs. If Groq is down, a plain text reason per swap is used instead. Apply runs each swap through `selectPart()` so the normal checks and events happen.
+**Screenshot.**
+
+<img src="screenshots/F07.png" alt="F07 screenshot" width="65%">
+
+**How it was implemented.** `BudgetOptimizer` picks the ranking strategy for the rider's style and, for every unlocked slot, looks for cheaper catalog parts that keep the build compatible. It repeatedly takes the swap with the smallest score loss per dollar saved until the build is under the target or no swaps are left, and reports if the target cannot be reached. `BuildService` then sends the plan to the LLM, which writes a short explanation of the trade-offs. If Groq is down, a plain text reason per swap is used instead. Apply runs each swap through `selectPart()` so the normal checks and events happen.
+
+**What changed from the requirement, and why.** Matches the requirement.
 
 **Type:** Hybrid. The swaps are chosen deterministically, and the explanation comes from the LLM.
 
@@ -208,13 +258,20 @@ Every Stage 1 feature (F01 to F11) is accounted for below. There are no new feat
 |---|---|
 | **Feature ID and name** | F08 - Live 2D build preview |
 | **Stage 1 reference** | F08, UC08, SD03 |
+| **Original requirement (Stage 1)** | A side-view picture of the build made from layered part images placed on the frame. It updates whenever a part changes. |
 | **Status or change** | Modified. Drawing moved from a server-side `PreviewRenderer` to a React component, and PNG export was added (Section 4, C5). |
 | **Implemented classes/files and responsibilities** | - `Preview.jsx`: draws the bike as SVG layers (frame, fork, bars, wheels, tires, cranks, sprocket, seat, pegs, brakes) from the parts in the current `BuildView`. Frame colour comes from the part's colour spec. Missing parts are drawn as dashed outlines. Export saves the drawing as a PNG.<br>- `pages/BuildPage.jsx`: shows the preview next to the slot list and passes it the latest build.<br>- `api.js`: every build change returns a fresh `BuildView`, which triggers the redraw.<br>- Backend: `BuildView` gives each part's `imageLayer` and specs. |
 | **Key methods** | `Preview()` render, `exportPng()`, `BuildService.viewBuild()`, `BikeBuild.getRoot()` |
 | **Design patterns** | Composite (the view lists the parts from the build tree). The server Observer now drives only the compatibility monitor. |
 | **Video link/timestamp** | GUI [7:02](https://youtu.be/-6DjryrGpz4?t=422)<br>CLI: not applicable (visual feature) |
 
-**How it works.** Every change on the Build page (pick, remove, apply swaps, AI plan) returns the updated `BuildView`. React state changes, and `Preview` redraws the SVG layers for the parts that are present, using the colour spec and showing empty slots as outlines. Export draws the SVG onto a canvas and downloads a PNG. Nothing is sent to the server for the drawing.
+**Screenshot.**
+
+<img src="screenshots/F08.png" alt="F08 screenshot" width="65%">
+
+**How it was implemented.** Every change on the Build page (pick, remove, apply swaps, AI plan) returns the updated `BuildView`. React state changes, and `Preview` redraws the SVG layers for the parts that are present, using the colour spec and showing empty slots as outlines. Export draws the SVG onto a canvas and downloads a PNG. Nothing is sent to the server for the drawing.
+
+**What changed from the requirement, and why.** The picture is drawn in the browser as simple shapes (SVG) coloured from each part's specs, instead of layered photos of each part, and it runs in React rather than on the server (C5). Why: there are no free part images to use, and drawing in the browser updates instantly. It still updates on every change, and PNG export was added.
 
 **Type:** Deterministic.
 
@@ -224,13 +281,20 @@ Every Stage 1 feature (F01 to F11) is accounted for below. There are no new feat
 |---|---|
 | **Feature ID and name** | F09 - BMX Q&A assistant |
 | **Stage 1 reference** | F09, UC09, SD06 |
+| **Original requirement (Stage 1)** | A chat for BMX questions ("what's a freecoaster?", "mid or Spanish bottom bracket?", "what gearing for street?"). The agent finds matching knowledge-base articles and part specs and answers with sources. It can relate the answer to the user's current build. |
 | **Status or change** | Implemented as designed. |
 | **Implemented classes/files and responsibilities** | - `pages/AskPage.jsx`: chat view with the question box, each answer with its sources, and a checkbox to include the current build.<br>- `web/AgentController`: `POST /api/agent/ask`.<br>- `service/BuildService.askQuestion()`: adds the current build summary as context and runs a Q&A task.<br>- `agent/AgentOrchestrator` with `ConversationMemory`: follow-up questions see earlier turns.<br>- `agent/tools/RetrieveKnowledgeTool` (`search_knowledge`) and `SearchCatalogTool`.<br>- `agent/knowledge/KnowledgeRetriever`, `BmxKnowledgeBase` (10 articles), `KnowledgeDoc`.<br>- `service/AgentAnswer`. CLI: `ask <question>`. |
 | **Key methods** | `BuildService.askQuestion()`, `AgentOrchestrator.run()`, `ConversationMemory.recent()`, `append()`, `RetrieveKnowledgeTool.execute()`, `KnowledgeRetriever.retrieve()`, `score()`, `SearchCatalogTool.execute()`, `GroqClient.complete()` |
 | **Design patterns** | Command, Adapter, Facade |
 | **Video link/timestamp** | GUI [7:52](https://youtu.be/-6DjryrGpz4?t=472)<br>CLI [5:32](https://youtu.be/P5qlGrulmjk?t=332) |
 
-**How it works.** The question and a conversation id go to `askQuestion()`. If a build is selected, a summary of it is added as context. The orchestrator loads the recent messages for that conversation and gives the LLM two tools. For a standards question it calls `search_knowledge`, and `KnowledgeRetriever` returns the top scored articles. For "what should I buy" it can also search the catalog. The answer, the articles used and the tool steps go back to the page, and the turn is stored so the next question has context. If Groq is down, the matching articles are still returned and the page says the AI answer is unavailable.
+**Screenshot.**
+
+<img src="screenshots/F09.png" alt="F09 screenshot" width="65%">
+
+**How it was implemented.** The question and a conversation id go to `askQuestion()`. If a build is selected, a summary of it is added as context. The orchestrator loads the recent messages for that conversation and gives the LLM two tools. For a standards question it calls `search_knowledge`, and `KnowledgeRetriever` returns the top scored articles. For "what should I buy" it can also search the catalog. The answer, the articles used and the tool steps go back to the page, and the turn is stored so the next question has context. If Groq is down, the matching articles are still returned and the page says the AI answer is unavailable.
+
+**What changed from the requirement, and why.** Matches the requirement.
 
 **Type:** AI. Retrieval is deterministic, the answer is written by the LLM.
 
@@ -240,13 +304,20 @@ Every Stage 1 feature (F01 to F11) is accounted for below. There are no new feat
 |---|---|
 | **Feature ID and name** | F10 - Saved builds and side-by-side comparison |
 | **Stage 1 reference** | F10, UC10, SD07 |
+| **Original requirement (Stage 1)** | Save, name, load, copy and delete builds, and compare two or three side by side by part, price, weight and compatibility, with differences highlighted. |
 | **Status or change** | Modified. `SavedBuildsController` was merged into `BuildController`, there is no owner per build, and rename, duplicate and delete were added (Section 4, C6). |
 | **Implemented classes/files and responsibilities** | - `pages/BuildsPage.jsx`: list of saved builds with totals and status, open, rename, duplicate, delete, and a comparison table for two or three builds.<br>- `web/BuildController`: `GET /api/builds`, `PATCH` rename, `POST /duplicate`, `DELETE`, `GET /compare?ids=`.<br>- `service/BuildService`: `listBuilds()`, `renameBuild()`, `duplicateBuild()`, `deleteBuild()`, `compareBuilds()`.<br>- `service/BuildComparison`: per slot rows, price and weight differences, both compatibility results.<br>- `data/BuildRepository`, `domain/BikeBuild`. CLI: `builds`, `rename`, `copy`, `delete`, `compare <a> <b>`. |
 | **Key methods** | `BuildService.listBuilds()`, `renameBuild()`, `duplicateBuild()`, `deleteBuild()`, `compareBuilds()`, `BikeBuild.getPart()`, `totalPrice()`, `totalWeight()` |
 | **Design patterns** | Facade, Composite (totals) |
 | **Video link/timestamp** | GUI [8:30](https://youtu.be/-6DjryrGpz4?t=510)<br>CLI [6:17](https://youtu.be/P5qlGrulmjk?t=377) |
 
-**How it works.** Builds are saved as soon as they are created, so the list simply reads them back with their totals and status. Duplicate copies every slot into a new build. Compare loads two or three builds, makes one row per slot showing each build's part, flags the slots that differ, totals each build through its root `Assembly` and runs the checker on each. Duplicate build names are rejected.
+**Screenshot.**
+
+<img src="screenshots/F10.png" alt="F10 screenshot" width="65%">
+
+**How it was implemented.** Builds are saved as soon as they are created, so the list simply reads them back with their totals and status. Duplicate copies every slot into a new build. Compare loads two or three builds, makes one row per slot showing each build's part, flags the slots that differ, totals each build through its root `Assembly` and runs the checker on each. Duplicate build names are rejected.
+
+**What changed from the requirement, and why.** Matches the requirement. Builds are not tied to a user account because there is no login (C6).
 
 **Type:** Deterministic.
 
@@ -256,13 +327,20 @@ Every Stage 1 feature (F01 to F11) is accounted for below. There are no new feat
 |---|---|
 | **Feature ID and name** | F11 - Upgrade path advisor |
 | **Stage 1 reference** | F11, UC11, SD08 |
+| **Original requirement (Stage 1)** | The user describes their current bike (by picking parts or in plain text like "stock complete with plastic pedals and one-piece cranks") and a budget. The agent suggests upgrades in stages, ordered by how much each improves the bike per dollar for their style. Every stage still fits with the parts being kept. |
 | **Status or change** | Implemented. Clashing upgrades that one extra part can fix are offered as bundles, and frame limits are reported as notes (Section 4, C11). |
 | **Implemented classes/files and responsibilities** | - `pages/UpgradePage.jsx`: pick a saved build or describe your bike in words, set budget and style, see the stages, apply a stage.<br>- `web/AgentController`: `POST /api/agent/upgrade`.<br>- `service/BuildService.planUpgrade()`: turns a description into a saved "My current bike" build if needed, then asks the advisor.<br>- `recommend/UpgradeAdvisor`: matches a description to catalog parts with the LLM, lists scored upgrade options, keeps what fits the budget, asks the LLM to stage them and validates the stages.<br>- `recommend/PartRecommender` (Strategy), `domain/compatibility/CompatibilityChecker`.<br>- `agent/Prompts.bikeMatcher()`, `upgradeStager()`, `AgentOrchestrator`, `SearchCatalogTool`.<br>- CLI: `upgrade <budget> [--style S] [--describe text] [--apply-stage N]`. |
 | **Key methods** | `BuildService.planUpgrade()`, `UpgradeAdvisor.matchDescription()`, `advise()`, `options()`, `clashesWith()`, `selectWithinBudget()`, `validStages()`, `valueStages()`, `PartRecommender.score()`, `CompatibilityChecker.check()` |
 | **Design patterns** | Strategy, Command, Facade, Adapter |
 | **Video link/timestamp** | GUI [9:02](https://youtu.be/-6DjryrGpz4?t=542)<br>CLI [7:28](https://youtu.be/P5qlGrulmjk?t=448) |
 
-**How it works.** If the rider describes their bike, a matcher agent with only `search_catalog` maps the description to catalog parts and reports which slots are stock. Those become a saved build. `advise()` then scores every catalog part against the current part with the style's strategy (stock parts get a bonus so they are upgraded first). Each candidate is tried on the bike: if it clashes and one partner part makes the rule pass, the two become a bundle; if the frame is the limit, a note says so. Options that fit the budget go to a second agent, which groups them into up to three stages with reasons. Java checks the stages (known options, no repeats, within budget, still compatible after each stage). If they fail, or Groq is down, `valueStages()` groups them by value instead. "Apply stage" uses the same swap path as F07.
+**Screenshot.**
+
+<img src="screenshots/F11.png" alt="F11 screenshot" width="65%">
+
+**How it was implemented.** If the rider describes their bike, a matcher agent with only `search_catalog` maps the description to catalog parts and reports which slots are stock. Those become a saved build. `advise()` then scores every catalog part against the current part with the style's strategy (stock parts get a bonus so they are upgraded first). Each candidate is tried on the bike: if it clashes and one partner part makes the rule pass, the two become a bundle; if the frame is the limit, a note says so. Options that fit the budget go to a second agent, which groups them into up to three stages with reasons. Java checks the stages (known options, no repeats, within budget, still compatible after each stage). If they fail, or Groq is down, `valueStages()` groups them by value instead. "Apply stage" uses the same swap path as F07.
+
+**What changed from the requirement, and why.** Matches the requirement. Added: when an upgrade only fits together with a second part, the two are offered as a bundle, and frame limits are explained as notes (C11).
 
 **Type:** Hybrid. Matching and staging are done by the LLM, scoring, compatibility and validation are deterministic.
 
@@ -424,7 +502,7 @@ Every difference between the Stage 1 design and the submitted code is listed her
 | C4 | F06: `RetailerApiAdapter` + `RetailerHttpClient` for live store APIs, and `LocalDatasetPriceSource`. | Three `SampleStorePriceSource` instances (local CAD, online CAD, US store in USD with `CurrencyConverter`), each wrapped in `CachingPriceSource`. | No free public BMX retailer price API exists, and scraping store sites breaks their terms. Sample stores keep the feature runnable and testable. | UC06, SD04. Adapter is no longer used in pricing. Decorator unchanged. Listed as a limitation. |
 | C5 | F08: `PreviewRenderer` on the server, an Observer of `BikeBuild`, returned a `PreviewImage`. | `Preview.jsx` draws SVG layers in the browser from each `BuildView`. PNG export added. | Drawing is a UI job. Sending images after every click would be slower and harder to style. | UC08, SD03 (redrawn). Observer keeps one concrete observer. `PreviewRenderer` and `PreviewImage` removed. |
 | C6 | F10: `SavedBuildsController`, builds found by owner. | Merged into `BuildController`. Rename, duplicate and delete added. No owner field. | Saved builds are the same resource as builds. No login in scope. | UC10, SD07. Facade gained `renameBuild`, `duplicateBuild`, `deleteBuild`. |
-| C7 | F05: `HeadTubeRule`, `AxleDropoutRule`, `TireClearanceRule`. | Seven rules: `BottomBracketRule`, `CrankSpindleRule`, `SprocketBoreRule`, `HeadTubeRule`, `FrontAxleRule`, `RearAxleRule`, `TireClearanceRule`. Shared base `MatchingSpecRule`. | Bottom bracket and spindle mismatches are the most common real BMX mistakes. Front and rear axles use different standards. The base class removes duplicated compare code. | UC05. `CompatibilityRule` interface unchanged. Better results in F02, F04, F07, F11. |
+| C7 | F05: eight checks: bottom bracket vs cranks, fork vs head tube, axles vs dropouts, sprocket vs hub driver, tire clearance, brake mounts vs brakes, bar clamp vs stem, matching wheel sizes. | Seven rules: `BottomBracketRule`, `CrankSpindleRule`, `SprocketBoreRule`, `HeadTubeRule`, `FrontAxleRule`, `RearAxleRule`, `TireClearanceRule`, with a shared base `MatchingSpecRule`. Not built: hub driver gearing, brake mounts, bar clamp, wheel size. | The sample catalog has one wheel size and doesn't record bar clamp sizes for bars or brake mounts for frames, so those rules would have nothing to compare; gearing is a preference, not a fit problem. Crank spindle and sprocket bore catch the most common real mismatch (19 mm vs 22 mm spindles). | UC05. `CompatibilityRule` interface unchanged, so a missing rule can be added as one class. Results feed F02, F04, F07 and F11. |
 | C8 | F07/F11: Street, Park and Race strategies, dirt and flatland planned. | All five strategies implemented. | Every style in the profile quiz should have a ranking. | Strategy pattern unchanged, two Concrete Strategies added. |
 | C9 | F04: picker showed all parts of a category. | `GET /compatible-parts` marks which parts fit the current build. | Avoids picking a part only to see a FAIL. | UC04, SD03. New `BuildService.compatibleParts()`. |
 | C10 | Agent tasks chosen by a `TaskType` enum. | `AgentTask` record carries the prompt, context, allowed tool names and max steps (planner 25, Q&A 6, matcher 8, stager and style 2). | Each feature gets only the tools it needs and its own step budget. Safer and easier to test. | `AgentOrchestrator`, all AI features. `TaskType` removed. |
@@ -434,6 +512,8 @@ Every difference between the Stage 1 design and the submitted code is listed her
 | C14 | LLM: Llama 3.3 70B on Groq (`llama-3.3-70b-versatile`). | GPT-OSS 120B on Groq (`openai/gpt-oss-120b`), set in `application.properties`. | Groq shut down `llama-3.3-70b-versatile` for free and developer accounts on August 16, 2026, and recommends GPT-OSS 120B. It is a production model with tool calling. | Config only, thanks to the Adapter. `GroqClient` asks GPT-OSS for low reasoning effort. All AI features (F01, F02, F07, F09, F11). |
 | C15 | F02: the planner searched and added one slot at a time (about 30 LLM calls). | `search_catalog` with no category returns options for every slot, `add_part_to_build` takes a list, the prompt asks for one search and one batch add. `GroqClient` retries on 429. `AgentOrchestrator` shortens tool results older than the newest three. | The free tier allows about 8,000 tokens a minute. Per-slot calls hit the limit after 2 or 3 steps, and the growing conversation could exceed it in one request. | UC02, SD02 (same flow, fewer calls). A plan now takes 3 to 6 calls and about 7,000 to 11,000 tokens. Command and Adapter unchanged in structure. |
 | C16 | F03: keyword had to appear inside the brand or inside the model. | Every word of the keyword must appear somewhere in "brand model". | A search like "Salt Classic Bars" found nothing, so the F11 bike matcher marked named parts as stock and suggested them as upgrades. | UC03, UC11. `PartQuery.matches()`. The GUI and CLI search also accept full part names now. |
+| C17 | F03: search by specs (top tube length, bottom bracket type, axle size, weight). | Search by keyword (brand or model), category, price and style. Every result lists its specs, and the configurator's Fits / Won't fit filter shows only parts whose specs suit the build. | With 34 sample parts, spec filters would mostly return one or two results. The rider's real question is whether a part fits their bike, which the compatibility filter answers. | UC03, UC04. `PartQuery`, `BuildService.compatibleParts()`. |
+| C18 | CLI: an interactive shell started through Maven with the `cli` profile. | Also a standalone jar, `bmx-agent.jar`, that runs the agent on a task file and exits: `java -jar bmx-agent.jar -LLMAPI <key> -input task.txt`. Options `-input`, `-LLMAPI`, `-model`, `-mode` (plan, ask or a list of commands), `-output`, `-cli` and `-help`. With no options the jar starts the GUI. | Requested in the course announcement of November 20, so the agent can be run directly from a terminal without Maven. | New `CliOptions`; `BackendApplication.main()` and `BmxCli.runTaskFile()`, `runTask()`. Example tasks in `backend/examples/`, documented in the README. |
 
 ---
 
@@ -443,8 +523,8 @@ Every difference between the Stage 1 design and the submitted code is listed her
 
 | Tool or platform | LLM/model | Used for | Total tokens | Money cost |
 |---|---|---|---|---|
-| Claude (claude.ai app, with access to my GitHub repository) | Claude Opus 5.5 | Explaining Spring Boot, JPA and the patterns while I wrote the Period 1 code. Generating the Period 2 and 3 commits and the November 10 commits (all of F01, F02, F04 to F11, the agent, the GUI and most tests). Debugging IntelliJ and Maven setup. Drawing the Stage 2 diagrams. Drafting this report. | Not shown by the Claude app (flat monthly plan, not billed per token) | Claude Pro subscription, $20 USD a month |
-| Groq API (the LLM inside the app) | GPT-OSS 120B (`openai/gpt-oss-120b`). Llama 3.3 70B was planned but retired by Groq (C14). | Runtime agent for F01, F02, F07 (explanations), F09 and F11, during my own testing and the demo recordings. | About 95,000 tokens over about 80 requests (Groq usage page, November 2026) | $0 billed (free tier). Groq lists $0.02 as the projected cost on a paid plan. |
+| Claude (claude.ai app, with access to my GitHub repository) | Claude Opus 5.5 | Explaining Spring Boot, JPA and the patterns while I wrote the Period 1 code. Generating the Period 2 and 3 commits and the November 10 commits (all of F01, F02, F04 to F11, the agent, the GUI and most tests). Debugging IntelliJ and Maven setup. Drawing the Stage 2 diagrams. Writing the standalone CLI requested on November 20. Drafting this report. | Not shown by the Claude app (flat monthly plan, not billed per token) | Claude Pro subscription, $20 USD a month |
+| Groq API (the LLM inside the app) | GPT-OSS 120B (`openai/gpt-oss-120b`). Llama 3.3 70B was planned but retired by Groq (C14). | Runtime agent for F01, F02, F07 (explanations), F09 and F11, during my own testing and the demo recordings. | About 95,000 tokens over about 80 requests up to November 15 (Groq usage page), plus a few runs on November 24 for the standalone CLI | $0 billed (free tier). Groq lists $0.02 as the projected cost on a paid plan. |
 
 The app also reports the tokens used by each AI request (`tokensUsed` in the planner, Q&A, style and upgrade responses), which can be used to check the Groq total.
 
@@ -483,6 +563,7 @@ Dates are Toronto local time, taken from the repository history. Each period has
 | 3 | Nov 3 to 9 | 5 | Groq adapter, agent tools, orchestrator, AI planner (F02), Q&A (F09) |
 | After Period 3 | Nov 10 | 7 | F06, F07, F10, F01, React GUI with F08, README, diagrams, F11 |
 | After implementation | Nov 15 | 2 | Groq model change and free-tier fixes, keyword search fix |
+| Announcement updates | Nov 24 | 1 | Standalone CLI jar with task files |
 
 #### Period 1 (October 20 to 26)
 
@@ -534,11 +615,17 @@ Dates are Toronto local time, taken from the repository history. Each period has
 | [baecebc](https://github.com/SalFragoso/EECS-3311BMX-Build-Agent/commit/baecebcfb91be2d8ad75389b2a226d3311bd3a87) | 2026-11-15 16:52 | Switch to gpt-oss-120b and make the agent work within Groq's free-tier limits |
 | [deefea2](https://github.com/SalFragoso/EECS-3311BMX-Build-Agent/commit/deefea213a71b03fb4ccae228435fec7b09aaeb3) | 2026-11-15 17:11 | Match catalog keywords across brand and model, and stop repeating upgrade reasons |
 
+#### November 24: Updates Requested in the November 20 Announcement (Not Counted Toward a Period)
+
+| Commit | Date (Toronto) | What it changed |
+|---|---|---|
+| [446e6de](https://github.com/SalFragoso/EECS-3311BMX-Build-Agent/commit/446e6dec7e8ae98cc959445c334cf5c28c4288cb) | 2026-11-24 17:45 | Add standalone CLI agent: java -jar bmx-agent.jar -LLMAPI <key> -input task.txt |
+
 The three commits from October 9 ([bbffca2](https://github.com/SalFragoso/EECS-3311BMX-Build-Agent/commit/bbffca2ef5e7d4e4150697685d4e9d831d1d71d7), [4c61b38](https://github.com/SalFragoso/EECS-3311BMX-Build-Agent/commit/4c61b380730de2d9313dd4d78d2337f55c05e10e), [f7bb1f8](https://github.com/SalFragoso/EECS-3311BMX-Build-Agent/commit/f7bb1f8f12e9391290be9cdc228a9b445f0f55b7)) are the Stage 1 report and are not counted.
 
 ### 6.2 Checks Performed
 
-**Automated tests.** 151 JUnit 5 tests in 15 test classes, run with `./mvnw test` from `backend/`. The agent is tested with `ScriptedLLMClient`, a fake `LLMClient` that returns scripted replies and tool calls, so the agent loop, tools and fallbacks are tested without calling Groq. Repositories are replaced by in-memory fakes or Mockito mocks.
+**Automated tests.** 160 JUnit 5 tests in 16 test classes, run with `./mvnw test` from `backend/`. The agent is tested with `ScriptedLLMClient`, a fake `LLMClient` that returns scripted replies and tool calls, so the agent loop, tools and fallbacks are tested without calling Groq. Repositories are replaced by in-memory fakes or Mockito mocks.
 
 | Test class | # | What it checks |
 |---|---|---|
@@ -547,7 +634,8 @@ The three commits from October 9 ([bbffca2](https://github.com/SalFragoso/EECS-3
 | `BikeBuildTest` | 8 | Totals, swapping, wrong-slot rejection, listeners notified, completeness, root grouping, `withPart()` leaves the original alone |
 | `CompatibilityCheckerTest` | 8 | Empty build not checked, bottom bracket pass and fail, missing spec warning, tire clearance, `isCompatible`, monitor re-checks on change |
 | `BuildServiceTest` | 27 | Facade methods: search, build operations, compatible parts, planner (tools, AI down, partial progress), Q&A (articles, memory, current build, AI down), compare, rename, duplicate, delete, not-found errors |
-| `BmxCliTest` | 8 | Search options, friendly errors (no build, bad slot, unknown command), plan and ask output |
+| `BmxCliTest` | 11 | Search options, friendly errors (no build, bad slot, unknown command), plan and ask output, task files (commands, plain-language request, empty file) |
+| `CliOptionsTest` | 6 | Standalone CLI options: -LLMAPI and -input, double dashes and =, -cli, -help, missing values and bad modes |
 | `GroqClientTest` | 13 | Missing key error, request mapping of roles and tools, tool-call parsing, token counts, broken or empty responses, retry on 429, retry limit, daily-cap stop, retry-after parsing, reasoning effort |
 | `AgentToolsTest` | 14 | Registry specs, unknown tool, search filters, all-slots overview, adding parts (made-up id, wrong slot), batch add with a bad entry, missing arguments, compatibility and knowledge results |
 | `AgentOrchestratorTest` | 9 | One-step answer, tool results fed back, only the task's tools offered, step limit, follow-up memory, memory size cap, LLM failure passed on, older tool results shortened |
@@ -558,7 +646,7 @@ The three commits from October 9 ([bbffca2](https://github.com/SalFragoso/EECS-3
 | `UpgradeAdvisorTest` | 14 | High-impact stock slots, bundles, frame notes, AI stages checked, made-up options replaced, AI down, budget never exceeded, description matching, stage cap |
 | `BackendApplicationTests` | 1 | Spring context starts |
 
-**Manual checks.** On November 15 I ran the app with my own Groq key and a real PostgreSQL database, and tried every AI feature in the GUI. The planner built a complete street bike under $2,000 with every rule passing in 3 tool calls. The Q&A assistant answered from the knowledge base and cited its source. The style recommender ranked all five styles with reasons. The budget optimizer correctly refused a cheaper frame because it would break tire clearance. The upgrade advisor matched a described bike and returned three stages that all pass. These runs found the defects in 6.3 that were fixed on November 15. Final test run on November 15: 151 tests, 0 failures, 0 errors, BUILD SUCCESS.
+**Manual checks.** On November 15 I ran the app with my own Groq key and a real PostgreSQL database, and tried every AI feature in the GUI. The planner built a complete street bike under $2,000 with every rule passing in 3 tool calls. The Q&A assistant answered from the knowledge base and cited its source. The style recommender ranked all five styles with reasons. The budget optimizer correctly refused a cheaper frame because it would break tire clearance. The upgrade advisor matched a described bike and returned three stages that all pass. These runs found the defects in 6.3 that were fixed on November 15. Final test run on November 24: 160 tests, 0 failures, 0 errors, BUILD SUCCESS.
 
 **Secrets check.** The repository history was checked to make sure no `.env` file or key was ever committed (Section 8).
 
@@ -592,7 +680,7 @@ The three commits from October 9 ([bbffca2](https://github.com/SalFragoso/EECS-3
 
 ## 7. Demonstration Index
 
-There are two recordings: the [GUI walkthrough](https://youtu.be/-6DjryrGpz4) and the [CLI walkthrough](https://youtu.be/P5qlGrulmjk). Each feature has a labelled segment, and every link below opens the video at the start of that segment. F08 is visual, so it is only in the GUI video.
+There are three recordings: the [GUI walkthrough](https://youtu.be/-6DjryrGpz4) and the [CLI walkthrough](https://youtu.be/P5qlGrulmjk) cover every feature, and a short [one-task video](https://youtu.be/VYXfDxXvPKg) completes the same task (planning a street bike under $1500) first in the GUI and then with the standalone CLI jar. In the table, every link opens the walkthrough at the start of that feature's segment. F08 is visual, so it is only in the GUI video.
 
 | Feature | What the segment shows | Interface | Video link and timestamp |
 |---|---|---|---|
@@ -607,6 +695,41 @@ There are two recordings: the [GUI walkthrough](https://youtu.be/-6DjryrGpz4) an
 | F09 BMX Q&A assistant | Ask a BMX question, then a follow-up that relies on memory, with sources shown. | GUI + CLI `ask` | GUI [7:52](https://youtu.be/-6DjryrGpz4?t=472)<br>CLI [5:32](https://youtu.be/P5qlGrulmjk?t=332) |
 | F10 Saved builds and comparison | List builds, rename, duplicate, delete, compare builds side by side. | GUI + CLI `compare` | GUI [8:30](https://youtu.be/-6DjryrGpz4?t=510)<br>CLI [6:17](https://youtu.be/P5qlGrulmjk?t=377) |
 | F11 Upgrade path advisor | Describe a bike in words, set budget and style, see the stages, apply stage 1. | GUI + CLI `upgrade` | GUI [9:02](https://youtu.be/-6DjryrGpz4?t=542)<br>CLI [7:28](https://youtu.be/P5qlGrulmjk?t=448) |
+
+#### Standalone CLI: Example Run
+
+The same planning task run with the standalone jar (November 24), from the `backend` folder. The [one-task video](https://youtu.be/VYXfDxXvPKg) shows this run after doing the same task in the GUI. The AI's explanation is cut for length.
+
+```
+> java -jar target/bmx-agent.jar -input examples/plan-task.txt
+BMX Build Agent: running task (plan mode)
+
+Task: Street bike under $1500, no brakes. I'm learning to grind.
+
+Planning... (the agent is searching and checking parts)
+  > search_catalog {max_price=1500, style=STREET} -> ok
+  > add_part_to_build {build_id=16, parts=[{part_id=2, slot=FRAME}, {part_id=20, slot=FORK}, ...]} -> ok
+  > add_part_to_build {build_id=16, parts=[{part_id=1, slot=FRAME}]} -> ok
+
+Total price: $1,119.86 CAD
+(one line per part on why the agent picked it, then trade-offs)
+
+Build 16: AI build
+  FRAME           [1] Cult Hawk                         $449.99 CAD
+  ...
+  Total: $1119.86 CAD, 9910g
+  Complete!
+  Compatibility: PASS
+    PASS     Bottom bracket shell   frame and bottom bracket match (MID)
+    PASS     Crank spindle          bottom bracket and cranks match (19mm)
+    PASS     Sprocket bore          cranks and sprocket match (19mm)
+    PASS     Head tube              frame and fork match (1-1/8)
+    PASS     Front axle             fork and front hub match (10mm)
+    PASS     Rear axle              frame and rear hub match (14mm)
+    PASS     Tire clearance         2.35" tires clear the frame and fork
+  (10622 tokens used)
+Task finished.
+```
 
 ---
 
