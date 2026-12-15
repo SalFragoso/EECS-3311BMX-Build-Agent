@@ -14,9 +14,11 @@ import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Adapter pattern: the Adapter. Turns our ChatMessage/ToolSpec objects into Groq's
@@ -43,6 +45,36 @@ public class GroqClient implements LLMClient {
     /** One HTTP attempt. Throws RateLimited when Groq answers 429. */
     interface Attempt {
         String run();
+    }
+
+    /**
+     * Optional time limit for everything the current thread asks Groq, set by withDeadline.
+     * The KUMA evaluation runner gives each Input 120s, so an agent run must give up on rate-limit
+     * waits before then and return its partial result instead of being killed mid-Case.
+     */
+    private static final ThreadLocal<Instant> DEADLINE = new ThreadLocal<>();
+
+    /** Runs work with a time budget for Groq calls on this thread. Calls that would go past it throw LLMException. */
+    public static <T> T withDeadline(Duration budget, Supplier<T> work) {
+        Instant previous = DEADLINE.get();
+        DEADLINE.set(Instant.now().plus(budget));
+        try {
+            return work.get();
+        } finally {
+            if (previous == null) {
+                DEADLINE.remove();
+            } else {
+                DEADLINE.set(previous);
+            }
+        }
+    }
+
+    /** Throws if waiting for `upcoming` (zero before a request) would go past this thread's deadline. */
+    static void checkDeadline(Duration upcoming) {
+        Instant deadline = DEADLINE.get();
+        if (deadline != null && Instant.now().plus(upcoming).isAfter(deadline)) {
+            throw new LLMException("The time limit for this request ran out while waiting on Groq's rate limit.");
+        }
     }
 
     /** Groq said "too many requests"; wait says how long it asked us to wait. */
@@ -98,6 +130,7 @@ public class GroqClient implements LLMClient {
         if (apiKey == null || apiKey.isBlank()) {
             throw new LLMException("GROQ_API_KEY is not set. Add it to backend/.env (see .env.example).");
         }
+        checkDeadline(Duration.ZERO);
         String requestJson = json.writeValueAsString(toRequest(messages, tools));
         String responseJson = send(requestJson);
         return fromResponse(json.readValue(responseJson, GroqResponse.class));
@@ -122,6 +155,7 @@ public class GroqClient implements LLMClient {
                     throw new LLMException("Groq rate limit still reached after " + MAX_RETRIES
                             + " retries. Wait a minute and try again.", e);
                 }
+                checkDeadline(e.wait);
                 pause(e.wait);
             }
         }

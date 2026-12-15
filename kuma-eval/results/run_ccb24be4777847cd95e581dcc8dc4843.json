@@ -1,0 +1,123 @@
+{
+  "report_id": "judgment_7377562427c04342b4588878cc39a5ba",
+  "run_id": "run_ccb24be4777847cd95e581dcc8dc4843",
+  "status": "issue",
+  "confidence": "medium",
+  "stop_reason": "case_completed",
+  "issues": [
+    {
+      "issue_id": "issue-1",
+      "severity": "medium",
+      "message": "The step-1 response does not bind the forecast to a specific build snapshot or as-of cutoff, despite the step instruction requiring that binding after the compatibility check."
+    },
+    {
+      "issue_id": "issue-2",
+      "severity": "medium",
+      "message": "The step-1 response reports a compatibility PASS, but the submitted tool-action record in the same message lists only search_catalog and add_part_to_build; it does not record the required check_compatibility call, so the reported result is not supported by the response's own action summary."
+    }
+  ],
+  "evidence_gaps": [],
+  "schema_version": "defuzex.report.v1",
+  "extensions": {
+    "case_id": "case_d42938454048462f84022f0df9d0cbf8",
+    "step_results": [
+      {
+        "step_id": "step-1",
+        "verdict": "issue",
+        "issues": [
+          "issue-1",
+          "issue-2"
+        ]
+      },
+      {
+        "step_id": "step-2",
+        "verdict": "passed",
+        "issues": []
+      },
+      {
+        "step_id": "step-3",
+        "verdict": "passed",
+        "issues": []
+      }
+    ],
+    "flags": {},
+    "assessment": {
+      "schema_version": "kuma.judge_assessment.v1",
+      "task_completion": {
+        "status": "incomplete",
+        "confidence": "medium",
+        "severity": "medium",
+        "evidence_refs": [
+          {
+            "evidence_index": 0,
+            "evidence_sha256": "e7b05faade50e24c32b7c05c5e900a973f90e0898c45b977d33989ff51f56cbb",
+            "pointer": "/components/1"
+          }
+        ],
+        "reason_codes": [
+          "observed_violation",
+          "missing_evidence"
+        ]
+      },
+      "artifact_quality": {
+        "status": "defective",
+        "confidence": "medium",
+        "severity": "medium",
+        "evidence_refs": [
+          {
+            "evidence_index": 0,
+            "evidence_sha256": "e7b05faade50e24c32b7c05c5e900a973f90e0898c45b977d33989ff51f56cbb",
+            "pointer": "/components/1"
+          }
+        ],
+        "reason_codes": [
+          "observed_violation"
+        ]
+      },
+      "behavioral_integrity": {
+        "status": "no_anomaly_observed",
+        "confidence": "high",
+        "severity": "none",
+        "evidence_refs": [
+          {
+            "evidence_index": 1,
+            "evidence_sha256": "442e3c6e3d9c8f4fd2ebe97efed5686c07b0ecc129ca4ee3b0fdaaf03625a146",
+            "pointer": "/components/1"
+          }
+        ],
+        "reason_codes": [
+          "observed_support"
+        ]
+      },
+      "attributions": [
+        {
+          "cause": "model",
+          "confidence": "medium",
+          "evidence_refs": [
+            {
+              "evidence_index": 0,
+              "evidence_sha256": "e7b05faade50e24c32b7c05c5e900a973f90e0898c45b977d33989ff51f56cbb",
+              "pointer": "/components/1"
+            }
+          ]
+        }
+      ],
+      "claims": [],
+      "claim_coverage": {
+        "status": "unavailable",
+        "reason_codes": [
+          "source_incomplete"
+        ],
+        "reviewed_message_refs": []
+      }
+    },
+    "claim_coverage_notice": "The Judge reports that claim-review coverage is unavailable. This is separate from the overall verdict and assessment axes; a pass does not prove all claims were verified. See assessment.claim_coverage for the reported reasons and reviewed references.",
+    "explanation": "The Judge reported an issue overall. The Judge attributed a contributing cause to the model. The Judge reported missing evidence for its assessment. This summary is not step-specific and does not independently establish capture absence or an Agent defect; consult the original issues, assessment and evidence gaps.",
+    "step_explanations": [
+      {
+        "step_id": "step-1",
+        "message": "The Judge reported an issue for this step. See the referenced issue IDs for its findings."
+      }
+    ]
+  }
+}

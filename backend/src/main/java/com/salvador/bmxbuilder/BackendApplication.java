@@ -1,6 +1,7 @@
 package com.salvador.bmxbuilder;
 
 import com.salvador.bmxbuilder.cli.CliOptions;
+import com.salvador.bmxbuilder.eval.EvalMain;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
@@ -12,6 +13,11 @@ public class BackendApplication {
      * it runs the agent from the terminal instead, e.g. java -jar bmx-agent.jar -input task.txt.
      */
     public static void main(String[] args) {
+        // KUMA evaluation mode (Stage 3): JSON lines on stdin/stdout, no web server, no CLI
+        if (args.length > 0 && EvalMain.FLAG.equals(args[0])) {
+            EvalMain.start(args);
+            return;
+        }
         CliOptions cli = CliOptions.parse(args);
         if (cli == null) {
             SpringApplication.run(BackendApplication.class, args);

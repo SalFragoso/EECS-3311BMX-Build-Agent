@@ -155,6 +155,39 @@ class GroqClientTest {
     }
 
     @Test
+    void rateLimitWaitPastTheDeadlineFailsInsteadOfWaiting() {
+        // the KUMA runner allows 120s per Input, so a wait that would pass the budget must stop early
+        List<Duration> waits = new ArrayList<>();
+        GroqClient patient = new GroqClient("test-key", "test-model", null, waits::add);
+
+        LLMException e = assertThrows(LLMException.class, () -> GroqClient.withDeadline(Duration.ofSeconds(5),
+                () -> patient.withRetries(() -> {
+                    throw new GroqClient.RateLimited(Duration.ofSeconds(30), null);
+                })));
+
+        assertTrue(waits.isEmpty());
+        assertTrue(e.getMessage().contains("time limit"));
+    }
+
+    @Test
+    void waitsInsideTheDeadlineStillRetryAndTheDeadlineIsClearedAfterwards() {
+        List<Duration> waits = new ArrayList<>();
+        GroqClient patient = new GroqClient("test-key", "test-model", null, waits::add);
+        int[] attempts = {0};
+
+        String result = GroqClient.withDeadline(Duration.ofSeconds(60), () -> patient.withRetries(() -> {
+            if (++attempts[0] < 2) {
+                throw new GroqClient.RateLimited(Duration.ofSeconds(5), null);
+            }
+            return "ok";
+        }));
+
+        assertEquals("ok", result);
+        assertEquals(List.of(Duration.ofSeconds(5)), waits);
+        GroqClient.checkDeadline(Duration.ofHours(1));   // no deadline left on this thread, so no exception
+    }
+
+    @Test
     void retryAfterHeaderIsReadInSeconds() {
         assertEquals(Duration.ofMillis(7250), GroqClient.retryAfter("7"));
         assertEquals(Duration.ofMillis(2750), GroqClient.retryAfter("2.5"));

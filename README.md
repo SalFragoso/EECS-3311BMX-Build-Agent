@@ -193,7 +193,7 @@ On Windows, run `chcp 65001` first so PowerShell shows the AI's punctuation corr
 ./mvnw test                       # Windows: .\mvnw.cmd test
 ```
 
-The unit tests need no database or API key: repositories are mocked and the LLM is replaced by a scripted fake (`ScriptedLLMClient`). `BackendApplicationTests` starts the full app, so it needs PostgreSQL running.
+The unit tests need no database or API key: repositories are mocked and the LLM is replaced by a scripted fake (`ScriptedLLMClient`). `BackendApplicationTests` starts the full app, so it needs PostgreSQL running. The `eval` package tests cover the KUMA entry point: request routing (`EvalRouterTest`), session state across Inputs (`EvalSessionTest`) and the JSON-line protocol (`EvalMainTest`).
 
 ### Changing the GUI
 
@@ -203,6 +203,60 @@ npm install
 npm run dev      # GUI on http://localhost:5173, calls forwarded to the backend on :8080
 npm run build    # rebuilds the GUI into backend/src/main/resources/static
 ```
+
+## Stage 3: KUMA evaluation
+
+The agent has an evaluation mode for the course's KUMA runner:
+
+```bash
+java -jar bmx-agent.jar --eval-session
+```
+
+It reads one JSON line per Input on stdin (`{"id":"1","input":"...","otlp":{...}}`) and writes one JSON line per reply on stdout (`{"id":"1","output":"...","telemetry_export_ok":false}`) until EOF. All Inputs in one Case share one session: the same conversation and the same "current build". Logs and diagnostics go to stderr.
+
+How it works (`backend/src/main/java/com/salvador/bmxbuilder/eval/`):
+
+- `EvalMain` starts Spring with the `eval` profile (no web server, in-memory H2 instead of Postgres, see `application-eval.properties`) and runs the JSON-line loop. Each Input gets a 95 second budget for Groq calls, because the runner stops waiting after 120 seconds. If the budget runs out, the agent returns its partial result instead of being killed.
+- `EvalRouter` sends build requests ("build me a street bike under 2000") to the planner (F02) and everything else to the Q&A assistant (F09).
+- `EvalSession` keeps the current build, so follow-ups like "is that build compatible?" see the build the planner just made. Replies include the agent's tool-call log.
+- `telemetry_export_ok` is always false: `GroqClient` makes its own HTTP calls, so there is no automatic OpenTelemetry capture.
+
+The runner files are in `kuma-eval/` (from the course template, with the Dockerfile changed to Java 21). `kuma-eval/requirement.md` is the agent profile KUMA generates Cases from.
+
+### Build and preflight (Windows PowerShell)
+
+Docker must be running. From the repo root:
+
+```powershell
+cd backend
+.\mvnw.cmd test
+.\mvnw.cmd package -DskipTests
+cd ..\kuma-eval
+Copy-Item ..\backend\target\bmx-agent.jar my-agent.jar
+New-Item -ItemType Directory -Path results -Force | Out-Null
+docker build -t java-agent-eval:course .
+
+$groqSecure = Read-Host 'Groq API key' -AsSecureString
+$env:GROQ_API_KEY = [System.Net.NetworkCredential]::new('', $groqSecure).Password
+$env:PREFLIGHT_INPUTS = '["Build me a street bike under 2000 CAD with no brakes", "Is that build compatible, and what is the most expensive part?", "What is the difference between a freecoaster and a cassette?"]'
+docker run --rm -e PREFLIGHT_INPUTS -e GROQ_API_KEY --mount "type=bind,source=$($PWD.Path)/results,target=/results" java-agent-eval:course python preflight.py
+```
+
+Expected ending: `Preflight: execution PASS; 3 Inputs in one Java session`. The capture notes about missing model and tool records are expected (no OTel instrumentation).
+
+### Official evaluation (one Case per run)
+
+```powershell
+$kumaSecure = Read-Host 'KUMA API key' -AsSecureString
+$env:KUMA_API_KEY = [System.Net.NetworkCredential]::new('', $kumaSecure).Password
+$env:KUMA_MAX_STEPS = '3'
+docker run --rm -e KUMA_API_KEY -e GROQ_API_KEY -e KUMA_MAX_STEPS --mount "type=bind,source=$($PWD.Path)/results,target=/results" java-agent-eval:course
+Remove-Item Env:KUMA_API_KEY
+```
+
+Each run ends with `Run state: report_ready` and saves `results/run_<id>-case.json` (the generated Case) and `results/run_<id>.json` (the Judge report). Step submissions and evidence are in `results/.kuma/`.
+
+On macOS/Linux, use the Bash forms in the course's READ-ME-FIRST.txt with `-e GROQ_API_KEY` added.
 
 ## REST API
 

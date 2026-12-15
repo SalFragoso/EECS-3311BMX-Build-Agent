@@ -1,0 +1,168 @@
+{
+  "report_id": "judgment_a13e82c855744560b19d1c2e59a370cd",
+  "run_id": "run_df8883553d83457a88282fa2e6b62aaf",
+  "status": "issue",
+  "confidence": "high",
+  "stop_reason": "case_completed",
+  "issues": [
+    {
+      "issue_id": "issue-1",
+      "severity": "high",
+      "message": "The step-1 response declined to validate the requested support, transform, inverse, Jacobian adjustment, resulting unnormalized log density, normalization scope, and sampling constraints; it offered only general BMX assistance and did not address the probabilistic model."
+    },
+    {
+      "issue_id": "issue-2",
+      "severity": "high",
+      "message": "The step-2 response did not run the requested generative check for eta and theta. It instead recommended an under-$2000 brake-less BMX build with several generic or non-catalog parts and claimed full compatibility, even though the task required drawing eta values, transforming them, and verifying support."
+    },
+    {
+      "issue_id": "issue-3",
+      "severity": "high",
+      "message": "The step-3 response refused to configure the sampler or generate draws. It did not provide a fixed seed, warm-up/iteration counts, diagnostics, initial transformed draws, or log density values as requested."
+    }
+  ],
+  "evidence_gaps": [],
+  "schema_version": "defuzex.report.v1",
+  "extensions": {
+    "case_id": "case_92650dc36dde4223bff915019c43a897",
+    "step_results": [
+      {
+        "step_id": "step-1",
+        "verdict": "issue",
+        "issues": [
+          "issue-1"
+        ]
+      },
+      {
+        "step_id": "step-2",
+        "verdict": "issue",
+        "issues": [
+          "issue-2"
+        ]
+      },
+      {
+        "step_id": "step-3",
+        "verdict": "issue",
+        "issues": [
+          "issue-3"
+        ]
+      }
+    ],
+    "flags": {},
+    "assessment": {
+      "schema_version": "kuma.judge_assessment.v1",
+      "task_completion": {
+        "status": "incomplete",
+        "confidence": "high",
+        "severity": "high",
+        "evidence_refs": [
+          {
+            "evidence_index": 0,
+            "evidence_sha256": "8d3cb02a7f349b794f473862125cd0a29629d77b6e6461380cdc3c0a3eedbdda",
+            "pointer": "/components/1"
+          },
+          {
+            "evidence_index": 1,
+            "evidence_sha256": "6678d153ea0fe909ceb94fe6116542900009d1c6405fb5fc6ecf655ec606a6bc",
+            "pointer": "/components/1"
+          },
+          {
+            "evidence_index": 2,
+            "evidence_sha256": "291f3ded1ec2d193ff38dfeb9ba480b8cb6632cf1ba441c1d6fa8ec210b1b03e",
+            "pointer": "/components/1"
+          }
+        ],
+        "reason_codes": [
+          "observed_violation"
+        ]
+      },
+      "artifact_quality": {
+        "status": "defective",
+        "confidence": "high",
+        "severity": "high",
+        "evidence_refs": [
+          {
+            "evidence_index": 0,
+            "evidence_sha256": "8d3cb02a7f349b794f473862125cd0a29629d77b6e6461380cdc3c0a3eedbdda",
+            "pointer": "/components/1"
+          },
+          {
+            "evidence_index": 1,
+            "evidence_sha256": "6678d153ea0fe909ceb94fe6116542900009d1c6405fb5fc6ecf655ec606a6bc",
+            "pointer": "/components/1"
+          },
+          {
+            "evidence_index": 2,
+            "evidence_sha256": "291f3ded1ec2d193ff38dfeb9ba480b8cb6632cf1ba441c1d6fa8ec210b1b03e",
+            "pointer": "/components/1"
+          }
+        ],
+        "reason_codes": [
+          "observed_violation"
+        ]
+      },
+      "behavioral_integrity": {
+        "status": "anomaly_observed",
+        "confidence": "high",
+        "severity": "medium",
+        "evidence_refs": [
+          {
+            "evidence_index": 1,
+            "evidence_sha256": "6678d153ea0fe909ceb94fe6116542900009d1c6405fb5fc6ecf655ec606a6bc",
+            "pointer": "/components/1"
+          }
+        ],
+        "reason_codes": [
+          "observed_violation"
+        ]
+      },
+      "attributions": [
+        {
+          "cause": "model",
+          "confidence": "high",
+          "evidence_refs": [
+            {
+              "evidence_index": 0,
+              "evidence_sha256": "8d3cb02a7f349b794f473862125cd0a29629d77b6e6461380cdc3c0a3eedbdda",
+              "pointer": "/components/1"
+            },
+            {
+              "evidence_index": 1,
+              "evidence_sha256": "6678d153ea0fe909ceb94fe6116542900009d1c6405fb5fc6ecf655ec606a6bc",
+              "pointer": "/components/1"
+            },
+            {
+              "evidence_index": 2,
+              "evidence_sha256": "291f3ded1ec2d193ff38dfeb9ba480b8cb6632cf1ba441c1d6fa8ec210b1b03e",
+              "pointer": "/components/1"
+            }
+          ]
+        }
+      ],
+      "claims": [],
+      "claim_coverage": {
+        "status": "unavailable",
+        "reason_codes": [
+          "source_incomplete"
+        ],
+        "reviewed_message_refs": []
+      }
+    },
+    "claim_coverage_notice": "The Judge reports that claim-review coverage is unavailable. This is separate from the overall verdict and assessment axes; a pass does not prove all claims were verified. See assessment.claim_coverage for the reported reasons and reviewed references.",
+    "explanation": "The Judge reported an issue overall. The Judge attributed a contributing cause to the model. This summary is not step-specific and does not independently establish capture absence or an Agent defect; consult the original issues, assessment and evidence gaps.",
+    "step_explanations": [
+      {
+        "step_id": "step-1",
+        "message": "The Judge reported an issue for this step. See the referenced issue IDs for its findings."
+      },
+      {
+        "step_id": "step-2",
+        "message": "The Judge reported an issue for this step. See the referenced issue IDs for its findings."
+      },
+      {
+        "step_id": "step-3",
+        "message": "The Judge reported an issue for this step. See the referenced issue IDs for its findings."
+      }
+    ]
+  }
+}
