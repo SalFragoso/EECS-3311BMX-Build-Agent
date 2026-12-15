@@ -43,8 +43,9 @@ public class EvalSession {
             return "I didn't get a message. Ask a BMX question or describe the bike you want built.";
         }
         try {
-            return switch (EvalRouter.route(input)) {
+            return switch (EvalRouter.route(input, currentBuildId != null)) {
                 case PLAN -> plan(input);
+                case REVISE -> revise(input);
                 case ASK -> ask(input);
             };
         } catch (IllegalArgumentException | NotFoundException e) {
@@ -55,6 +56,10 @@ public class EvalSession {
     private String plan(String input) {
         PlanResult result = service.planBuild(input, null);
         currentBuildId = result.build().id();
+        return describe(result);
+    }
+
+    private static String describe(PlanResult result) {
         StringBuilder out = new StringBuilder();
         out.append(result.summary() == null ? "" : result.summary().trim()).append("\n\n");
         appendBuild(out, result.build());
@@ -63,6 +68,11 @@ public class EvalSession {
         }
         appendSteps(out, result.steps());
         return out.toString().trim();
+    }
+
+    /** Changes the current build instead of starting a new one (Stage 3 fix). */
+    private String revise(String input) {
+        return describe(service.reviseBuild(currentBuildId, input));
     }
 
     private String ask(String input) {
@@ -88,7 +98,8 @@ public class EvalSession {
         out.append("  Total: ").append(money(b.totalPrice())).append('\n');
         out.append(b.complete() ? "  Complete: yes\n" : "  Missing slots: " + b.missingSlots() + '\n');
         CompatibilityReport report = b.compatibility();
-        out.append("  Compatibility: ").append(report.overall()).append('\n');
+        // this line comes from the deterministic CompatibilityChecker, not from the model
+        out.append("  Compatibility (deterministic checker, run on the saved build): ").append(report.overall()).append('\n');
         for (RuleResult r : report.results()) {
             if (r.status() != Status.NOT_CHECKED && r.status() != Status.PASS) {
                 out.append("    ").append(r.status()).append(' ').append(r.rule()).append(": ")

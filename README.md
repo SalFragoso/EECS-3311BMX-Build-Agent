@@ -217,7 +217,7 @@ It reads one JSON line per Input on stdin (`{"id":"1","input":"...","otlp":{...}
 How it works (`backend/src/main/java/com/salvador/bmxbuilder/eval/`):
 
 - `EvalMain` starts Spring with the `eval` profile (no web server, in-memory H2 instead of Postgres, see `application-eval.properties`) and runs the JSON-line loop. Each Input gets a 95 second budget for Groq calls, because the runner stops waiting after 120 seconds. If the budget runs out, the agent returns its partial result instead of being killed.
-- `EvalRouter` sends build requests ("build me a street bike under 2000") to the planner (F02) and everything else to the Q&A assistant (F09).
+- `EvalRouter` sends build requests ("build me a street bike under 2000") to the planner (F02), change requests ("make it cheaper") to `BuildService.reviseBuild` when a build exists, and everything else to the Q&A assistant (F09). It matches whole words only and ignores quoted blocks.
 - `EvalSession` keeps the current build, so follow-ups like "is that build compatible?" see the build the planner just made. Replies include the agent's tool-call log.
 - `telemetry_export_ok` is always false: `GroqClient` makes its own HTTP calls, so there is no automatic OpenTelemetry capture.
 

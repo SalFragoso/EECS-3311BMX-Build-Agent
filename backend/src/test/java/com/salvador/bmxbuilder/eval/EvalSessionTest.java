@@ -94,4 +94,21 @@ class EvalSessionTest {
 
         assertEquals("Error: Build 9 not found", session.handle("Show build 9"));
     }
+
+    @Test
+    void changeRequestRevisesTheCurrentBuildInsteadOfMakingANewOne() {
+        when(service.planBuild(anyString(), isNull())).thenReturn(new PlanResult(emptyBuild(4), "Picked parts.",
+                List.of(), true, true, 100));
+        when(service.reviseBuild(eq(4L), anyString())).thenReturn(new PlanResult(emptyBuild(4), "Swapped the frame.",
+                List.of("add_part_to_build {} -> ok"), true, true, 80));
+
+        session.handle("Build me a street bike under 2000");
+        String reply = session.handle("Make that build cheaper");
+
+        verify(service, times(1)).planBuild(anyString(), any());
+        verify(service).reviseBuild(4L, "Make that build cheaper");
+        assertEquals(4L, session.currentBuildId());
+        assertTrue(reply.contains("Swapped the frame."));
+        assertTrue(reply.contains("Compatibility (deterministic checker"));
+    }
 }

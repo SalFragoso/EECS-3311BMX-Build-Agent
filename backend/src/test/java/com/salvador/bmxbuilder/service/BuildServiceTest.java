@@ -455,4 +455,26 @@ class BuildServiceTest {
     void upgradeNeedsABuildOrADescription() {
         assertThrows(IllegalArgumentException.class, () -> service.planUpgrade(null, " ", new BigDecimal("100"), null));
     }
+
+    // ---------- Stage 3: revise the current build ----------
+
+    @Test
+    void reviseBuildKeepsTheSameBuildWhenTheAiIsDown() {
+        fakeBuildTable();
+        BikeBuild build = buildRepo.save(new BikeBuild("Mine"));
+        llm.down();
+
+        PlanResult result = service.reviseBuild(build.getId(), "make it cheaper");
+
+        assertEquals(build.getId(), result.build().id());
+        assertFalse(result.aiAvailable());
+        assertTrue(result.summary().contains("couldn't revise"));
+    }
+
+    @Test
+    void reviseBuildNeedsARequestAndAnExistingBuild() {
+        fakeBuildTable();
+        assertThrows(IllegalArgumentException.class, () -> service.reviseBuild(1L, " "));
+        assertThrows(NotFoundException.class, () -> service.reviseBuild(99L, "make it cheaper"));
+    }
 }

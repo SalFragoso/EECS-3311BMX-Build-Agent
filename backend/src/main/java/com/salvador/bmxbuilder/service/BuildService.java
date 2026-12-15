@@ -334,6 +334,36 @@ public class BuildService {
         }
     }
 
+    // ---------- Stage 3: revise the current build ----------
+
+    static final int REVISER_MAX_STEPS = 12;
+
+    /**
+     * Lets the agent change an existing build ("make it cheaper", "swap the frame") with the same tools
+     * as the planner, instead of creating a new build. Uses the build's planning conversation, so the
+     * agent sees how the build was planned. The result is re-checked by the deterministic checker.
+     */
+    public PlanResult reviseBuild(Long buildId, String request) {
+        if (request == null || request.isBlank()) {
+            throw new IllegalArgumentException("Say what to change about the build, e.g. 'make it cheaper'");
+        }
+        BikeBuild build = loadBuild(buildId);
+        String context = "The rider's current build:\n" + BuildSummary.build(build, checker.check(build));
+        AgentTask task = new AgentTask("plan-" + buildId, Prompts.reviser(buildId), request.trim(), context,
+                PLANNER_TOOLS, REVISER_MAX_STEPS);
+        try {
+            AgentResult result = agent.run(task);
+            BikeBuild updated = loadBuild(buildId);
+            return new PlanResult(BuildView.of(updated, checker.check(updated)), result.text(), result.steps(),
+                    result.finished(), true, result.tokensUsed());
+        } catch (LLMException e) {
+            BikeBuild current = loadBuild(buildId);
+            return new PlanResult(BuildView.of(current, checker.check(current)),
+                    "The AI couldn't revise build " + buildId + " right now (" + e.getMessage()
+                            + "). The build below is its current state.", List.of(), false, false, 0);
+        }
+    }
+
     // ---------- F09: BMX Q&A assistant ----------
 
     static final int QA_MAX_STEPS = 6;
